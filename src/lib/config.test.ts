@@ -188,6 +188,7 @@ Deno.test("Config validates shellPath, persists optional fields, resolves levain
 
     // 4. Persist and reload all optional fields + validate shellPath getter + setVar("levainHome")
     const cfg = new Config({ levainHome: path.join(tempDir, "h1") });
+    assertEquals(cfg.defaultPackage, "levain");
     cfg.defaultPackage = "my-pkg";
     cfg.lastKnownVersion = "1.2.3";
     cfg.lastUpdateQuestion = "20261125";

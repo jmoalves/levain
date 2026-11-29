@@ -1,5 +1,7 @@
 import { assert, assertRejects } from "@std/assert";
+import { stub } from "@std/testing/mock";
 
+import { FileUtils } from "../../lib/fs/file_utils.ts";
 import TestHelper from "../../lib/test/test_helper.ts";
 import ActionFactory from "../action_factory.ts";
 import CheckFileExists from "./check_file_exists.ts";
@@ -61,4 +63,17 @@ Deno.test("CheckFileExists should return when all files exists", async () => {
   const params = [TestHelper.fileThatExists, TestHelper.anotherFileThatExists];
 
   await action.execute(TestHelper.mockPackage(), params);
+});
+
+Deno.test("CheckFileExists should propagate non-NotFound stat errors", async () => {
+  const action = new CheckFileExists(TestHelper.getConfig());
+  const statStub = stub(FileUtils, "getFileInfo", () => Promise.reject(new Deno.errors.PermissionDenied("denied")));
+  try {
+    await assertRejects(
+      () => action.execute(TestHelper.mockPackage(), [TestHelper.fileThatExists]),
+      Deno.errors.PermissionDenied,
+    );
+  } finally {
+    statStub.restore();
+  }
 });

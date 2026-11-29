@@ -1,4 +1,4 @@
-import { assertEquals } from "@std/assert";
+import { assertEquals, assertThrows } from "@std/assert";
 
 import StringUtils from "./string_utils.ts";
 
@@ -257,9 +257,12 @@ Deno.test("StringUtils.findSimilar should find and rank similar names with Damer
   // Adjacent transposition costs 1 in Damerau-Levenshtein ("insatll" -> "install")
   assertEquals(StringUtils.damerauLevenshtein("insatll", "install"), 1);
   assertEquals(StringUtils.damerauLevenshtein("maevn", "maven"), 1);
+  assertEquals(StringUtils.damerauLevenshtein("", "abc"), 3);
+  assertEquals(StringUtils.damerauLevenshtein("abc", ""), 3);
   assertEquals([...StringUtils.findSimilar("insatll", ["install", "list", "clean"])], ["install"]);
   assertEquals([...StringUtils.findSimilar("mven", ["eclipse-maven", "jdk-17"])], ["eclipse-maven"]);
   assertEquals([...StringUtils.findSimilar("   ", ["install", "list"])], []);
+  assertEquals([...StringUtils.findSimilar(undefined as unknown as string, ["install"])], []);
 
   // Optional maxResults cap returns top-ranked candidates only
   assertEquals(
@@ -282,4 +285,5 @@ Deno.test("StringUtils.compressText should shrink strings", () => {
     StringUtils.compressText("- HTTP ibm-semeru-open-jdk_x64_windows_17.0.3_7_openj9-0.32.0.zip", 50),
     "- HTTP ibm-semeru-open-j...0.3_7_openj9-0.32.0.zip",
   );
+  assertThrows(() => StringUtils.compressText("long_name", 4), Error, "maxSize should be at least 5");
 });

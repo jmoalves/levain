@@ -1,6 +1,8 @@
-import { assert, assertFalse, assertRejects, assertStringIncludes } from "@std/assert";
+import { assert, assertEquals, assertFalse, assertRejects, assertStringIncludes } from "@std/assert";
 import * as path from "@std/path";
+import { stub } from "@std/testing/mock";
 
+import { FileUtils } from "../lib/fs/file_utils.ts";
 import TestHelper from "../lib/test/test_helper.ts";
 
 import ActionFactory from "./action_factory.ts";
@@ -90,4 +92,28 @@ Deno.test("Template should throw Error on missing or mismatched arguments", asyn
     Error,
     "Inform the template file and the destination file.",
   );
+});
+
+Deno.test("Template writes into existing destination directory using source basename and propagates non-NotFound stat errors", async () => {
+  const dir = TestHelper.getNewTempDir();
+  const srcFile = path.join(dir, "config.properties");
+  const dstDir = path.join(dir, "out-dir");
+  await Deno.writeTextFile(srcFile, "host=@@HOST@@");
+  await Deno.mkdir(dstDir, { recursive: true });
+
+  const action = new Template(TestHelper.getConfig());
+  await action.execute(undefined, ["--replace=@@HOST@@", "--with=localhost", srcFile, dstDir]);
+  assertEquals(Deno.readTextFileSync(path.join(dstDir, "config.properties")), "host=localhost");
+
+  const statStub = stub(FileUtils, "getFileInfoSync", () => {
+    throw new Deno.errors.PermissionDenied("denied");
+  });
+  try {
+    await assertRejects(
+      () => action.execute(undefined, ["--replace=@@HOST@@", "--with=localhost", srcFile, path.join(dir, "blocked.txt")]),
+      Deno.errors.PermissionDenied,
+    );
+  } finally {
+    statStub.restore();
+  }
 });

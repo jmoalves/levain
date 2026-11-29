@@ -181,6 +181,27 @@ Deno.test("Clone should preserve #branch in URL and fall back to basename for no
         Error,
         t("cmd.clone.invalidDir", { dir: "/local/path/my-bare-repo.git" }),
       );
+
+      // URL ending in /.git has no repository name segment -> reject with needGitPath
+      await assertRejects(
+        async () => await cmd.execute(["https://example.org/acme/.git"]),
+        Error,
+        t("cmd.clone.needGitPath", { url: "https://example.org/acme/.git" }),
+      );
+
+      // --dirs when parent dir cannot be verified as a directory -> reject with invalidDir
+      const ensureStub = stub(FileUtils, "ensureDirSync", () => {});
+      const isDirFalseStub = stub(FileUtils, "isDir", () => false);
+      try {
+        await assertRejects(
+          async () => await cmd.execute(["--dirs", "https://example.org/acme/demo.git"]),
+          Error,
+          t("cmd.clone.invalidDir", { dir: path.resolve("acme") }),
+        );
+      } finally {
+        isDirFalseStub.restore();
+        ensureStub.restore();
+      }
     } finally {
       reloadStub.restore();
     }

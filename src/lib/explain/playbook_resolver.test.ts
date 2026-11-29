@@ -219,4 +219,21 @@ Deno.test("PlaybookVarResolver resolves reserved levain variables case-insensiti
   } finally {
     envStub.restore();
   }
+
+  // Regular environment variables resolve from Deno.env, and homedir errors fall back to placeholder
+  const customEnvKey = `LEVAIN_PLAYBOOK_TEST_${crypto.randomUUID().replaceAll("-", "").slice(0, 8)}`;
+  Deno.env.set(customEnvKey, "from-env-value");
+  const homeStub = stub(HomePaths, "homedir", () => {
+    throw new Error("no home");
+  });
+  try {
+    assertEquals(resolver.resolve(`\${${customEnvKey}}`), "from-env-value");
+    assertEquals(
+      resolver.resolve("${home}"),
+      t("cmd.explain.placeholder.runtimeVar", { name: "home" }),
+    );
+  } finally {
+    homeStub.restore();
+    Deno.env.delete(customEnvKey);
+  }
 });

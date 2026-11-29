@@ -446,4 +446,14 @@ Deno.test("explainActionLine should translate checks, OS integration, and intern
     t("cmd.explain.step.activateInternal", { action: "activateCmd" }),
   );
   assertEquals(explainActionLine(pkg, "saveConfig", resolver).text, t("cmd.explain.step.saveConfig"));
+
+  // Remote URLs pass through normalizeAbsolutePath untouched, and malformed args fall back cleanly to raw action line
+  assertStringIncludes(
+    explainActionLine(pkg, "copy https://example.org/file.zip ${baseDir}", resolver).text,
+    "https://example.org/file.zip",
+  );
+  assertStringIncludes(
+    explainActionLine(pkg, "copy --unknownFlag=1 a b", resolver).text,
+    "copy --unknownFlag=1 a b",
+  );
 });

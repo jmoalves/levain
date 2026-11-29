@@ -114,6 +114,23 @@ Deno.test("PackageManager should throw Error on actual circular dependencies", a
   );
 });
 
+Deno.test("PackageManager.getVar returns undefined for unknown packages and resolves config-block vars", async () => {
+  const config = TestHelper.getConfig();
+  const basePkg = new MockPackage("base-pkg", new VersionNumber("1.0.0"), "mockBase", []);
+  const origYamlItem = basePkg.yamlItem.bind(basePkg);
+  basePkg.yamlItem = (key: string) => (key === "config" ? { customPort: "8080" } : origYamlItem(key));
+
+  const repoMock = new MockRepository("mockRepoVars", [basePkg]);
+  await repoMock.init();
+  config.repositoryManager.repository = repoMock;
+
+  const manager = new PackageManager(config);
+  const resolved = manager.resolvePackages(["base-pkg"], false, false);
+  assertEquals(resolved?.map((p) => p.name), ["base-pkg"]);
+  assertEquals(await manager.getVar("missing-pkg", "customPort"), undefined);
+  assertEquals(await manager.getVar("base-pkg", "customPort"), "8080");
+});
+
 async function getConfigWithMockRepo(): Promise<Config> {
   const config = TestHelper.getConfig();
   const repoMock = new MockRepository("mockRepo1", [

@@ -55,6 +55,33 @@ Deno.test("MavenCopyAction should reject malformed Maven coordinates, path trave
     Error,
     "Destination path is not a directory",
   );
+
+  await assertRejects(
+    async () => {
+      await action.execute(TestHelper.mockPackage(), ["com.example:lib:1.0:jar", `${tempDir}\nmalicious`]);
+    },
+    Error,
+    "Invalid destination path",
+  );
+});
+
+Deno.test("MavenCopyAction should fail clearly when Maven fetch returns no artifact path", async () => {
+  const action = getMavenCopyAction();
+  const tempDir = TestHelper.getNewTempDir();
+  const fetchStub = stub(
+    action as unknown as { fetchMavenArtifact: () => Promise<string | null> },
+    "fetchMavenArtifact",
+    () => Promise.resolve(null),
+  );
+  try {
+    await assertRejects(
+      () => action.execute(TestHelper.mockPackage(), ["com.example:missing:1.0:jar", tempDir]),
+      Error,
+      "Failed to fetch Maven artifact: com.example:missing:1.0:jar",
+    );
+  } finally {
+    fetchStub.restore();
+  }
 });
 
 Deno.test("MavenCopyAction --ifNotExists should skip Maven when artifact exists in destination dir and fetch when absent", async () => {

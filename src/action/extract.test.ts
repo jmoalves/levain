@@ -1,4 +1,4 @@
-import { assertEquals, fail } from "@std/assert";
+import { assertEquals, assertRejects, fail } from "@std/assert";
 import * as path from "@std/path";
 
 import TestHelper from "../lib/test/test_helper.ts";
@@ -83,4 +83,20 @@ Deno.test({
     ];
     assertFolderIncludes(dst, expectedFiles);
   },
+});
+
+Deno.test("ExtractAction should reject missing arguments and unsupported --type values", async () => {
+  const action = new Extract(TestHelper.getConfig());
+  const pkg = TestHelper.mockPackage();
+
+  await assertRejects(
+    () => action.execute(pkg, ["only-source.zip"]),
+    Error,
+    "You must inform the file to extract and the destination directory",
+  );
+  await assertRejects(
+    () => action.execute(pkg, ["--type", "rar", TestHelper.validZipFile, TestHelper.getNewTempDir()]),
+    Error,
+    "Unknown type 'rar'",
+  );
 });

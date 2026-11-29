@@ -81,3 +81,16 @@ Deno.test("FileReader should read, track progress, rewind, and close idempotentl
     await reader.close();
   }
 });
+
+Deno.test("FileReader.rewind should wrap missing-file errors as FileError", async () => {
+  const tempFile = TestHelper.getNewTempFile();
+  await Deno.writeTextFile(tempFile, "temporary");
+  const reader = new FileReader(tempFile);
+  await Deno.remove(tempFile);
+
+  assertThrows(
+    () => reader.rewind(),
+    Error,
+  );
+  await reader.close();
+});

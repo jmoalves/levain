@@ -88,6 +88,17 @@ Deno.test("Extractor.move with --strip should reject non-directory or symlink ro
     "Unsafe --strip archive root entry",
   );
 
+  // Multiple root directories cannot be stripped unambiguously
+  const srcWithMultiDirs = TestHelper.getNewTempDir();
+  const dstMulti = TestHelper.getNewTempDir();
+  await Deno.mkdir(path.join(srcWithMultiDirs, "dirA"), { recursive: true });
+  await Deno.mkdir(path.join(srcWithMultiDirs, "dirB"), { recursive: true });
+  await assertRejects(
+    async () => await extractor.move(true, srcWithMultiDirs, dstMulti),
+    Error,
+    "You should not ask for --strip if there are more than one directory",
+  );
+
   // Symlink pointing to external directory (POSIX / elevated Windows)
   if (!OsUtils.isWindows()) {
     const externalDir = TestHelper.getNewTempDir();

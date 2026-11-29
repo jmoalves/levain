@@ -1,6 +1,8 @@
 import { assertArrayIncludes, assertEquals, assertThrows } from "@std/assert";
+import { stub } from "@std/testing/mock";
 
 import DirUtils from "./dir_utils.ts";
+import { FileUtils } from "./file_utils.ts";
 import TestHelper from "../test/test_helper.ts";
 
 const testDataDir = "testdata/dir_utils";
@@ -83,4 +85,15 @@ Deno.test("DirUtils.isDirectory should detect that a dir does not exists", () =>
 Deno.test("DirUtils.isDirectory should detect that a file is not a dir", () => {
   const notDir = TestHelper.fileThatExists;
   assertEquals(DirUtils.isDirectory(notDir), false);
+});
+
+Deno.test("DirUtils.isDirectory should rethrow non-NotFound errors", () => {
+  const statStub = stub(FileUtils, "getFileInfoSync", () => {
+    throw new Deno.errors.PermissionDenied("cannot stat");
+  });
+  try {
+    assertThrows(() => DirUtils.isDirectory("blocked"), Deno.errors.PermissionDenied);
+  } finally {
+    statStub.restore();
+  }
 });

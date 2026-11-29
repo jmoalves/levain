@@ -1,6 +1,6 @@
 import * as path from "@std/path";
 import { existsSync } from "@std/fs";
-import { assert, assertEquals, assertRejects } from "@std/assert";
+import { assert, assertEquals, assertRejects, assertThrows } from "@std/assert";
 import { stub } from "@std/testing/mock";
 import type ProgressBar from "@deno-library/progress";
 
@@ -94,4 +94,15 @@ Deno.test("FileWriter.close should reject size mismatch before rename and tolera
   } finally {
     utimeStub.restore();
   }
+});
+
+Deno.test("FileWriter constructor should wrap filesystem errors as FileError when parent path is a regular file", () => {
+  const dir = TestHelper.getNewTempDir();
+  const blockingFile = path.join(dir, "not-a-dir");
+  Deno.writeTextFileSync(blockingFile, "content");
+
+  assertThrows(
+    () => new FileWriter(path.join(blockingFile, "output.txt")),
+    Error,
+  );
 });
