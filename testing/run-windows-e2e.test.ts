@@ -101,7 +101,7 @@ Deno.test("run-windows-e2e - parseE2eArgs", async (t) => {
     assertEquals(srcOpts.verifyScript, "/tmp/v.ts");
     assertEquals(srcOpts.denoVersion, "2.10.0");
 
-    const verOpts = parseE2eArgs(["--levain-version=1.2.3", "--build-mode=compile"]);
+    const verOpts = parseE2eArgs(["--", "--levain-version=1.2.3", "--build-mode=compile"]);
     assertEquals(verOpts.fromSource, false);
     assertEquals(verOpts.buildMode, "compile");
     assertEquals(verOpts.levainVersion, "1.2.3");

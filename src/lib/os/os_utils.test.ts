@@ -218,7 +218,7 @@ if (OsUtils.isWindows()) {
     name: "OsUtils.getUserPath should get path",
     async fn() {
       const path = await OsUtils.getUserPath();
-      assertGreaterThan(path?.length, 3); // userPath for github runner is pretty small
+      assertGreaterThan(path?.length, 0); // clean Windows client installations may have as few as 1-2 user PATH entries
     },
   });
 

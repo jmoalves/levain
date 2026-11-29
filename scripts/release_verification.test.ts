@@ -1,0 +1,102 @@
+import { assertEquals, assertStringIncludes, assertThrows } from "@std/assert";
+import {
+  parseVerificationCliArgs,
+  renderVerificationSection,
+  runVerificationCli,
+  upsertVerificationSection,
+} from "./release_verification.ts";
+
+Deno.test("renderVerificationSection renders default pending table and linked passed/failed states", () => {
+  const pending = renderVerificationSection();
+  assertStringIncludes(pending, "## Verification");
+  assertStringIncludes(pending, "⏳ Pending");
+  assertStringIncludes(pending, "Manual pre-promotion validation");
+
+  const stamped = renderVerificationSection({
+    releaseBuildStatus: "passed",
+    releaseRunUrl: "https://github.com/jmoalves/levain/actions/runs/12345",
+    e2eCompileStatus: "passed",
+    e2eBundleStatus: "failed",
+    e2eBundleUrl: "https://example.org/custom-e2e",
+    clientStatus: "passed",
+    clientNote: "Validated on Windows 11 Client (0 Defender detections)",
+  });
+  assertStringIncludes(stamped, "| ✅ Passed | [Release workflow #12345](https://github.com/jmoalves/levain/actions/runs/12345) |");
+  assertStringIncludes(stamped, "| ✅ Passed | [Test - e2e (compile) #12345](https://github.com/jmoalves/levain/actions/runs/12345) |");
+  assertStringIncludes(stamped, "| ❌ Failed | [Test - e2e (bundle)](https://example.org/custom-e2e) |");
+  assertStringIncludes(stamped, "| ✅ Passed | Validated on Windows 11 Client (0 Defender detections) |");
+});
+
+Deno.test("upsertVerificationSection inserts before Full Changelog, replaces idempotently, and handles body without Full Changelog", () => {
+  const baseBody = "## Changes\n- feat: something\n\n**Full Changelog:** https://github.com/jmoalves/levain/compare/v1.0.0...v1.1.0\n";
+  const initialSection = renderVerificationSection();
+  const inserted = upsertVerificationSection(baseBody, initialSection);
+  assertStringIncludes(inserted, "## Changes\n- feat: something\n\n## Verification");
+  assertStringIncludes(inserted, "\n\n**Full Changelog:** https://github.com/jmoalves/levain/compare/v1.0.0...v1.1.0\n");
+
+  const passedSection = renderVerificationSection({
+    releaseBuildStatus: "passed",
+    releaseRunUrl: "https://github.com/jmoalves/levain/actions/runs/999",
+    e2eCompileStatus: "passed",
+    e2eBundleStatus: "passed",
+  });
+  const replaced = upsertVerificationSection(inserted, passedSection);
+  assertEquals(replaced.match(/## Verification/g)?.length, 1);
+  assertStringIncludes(replaced, "Release workflow #999");
+  assertStringIncludes(replaced, "**Full Changelog:**");
+
+  const noChangelog = upsertVerificationSection("## Notes\r\nHello\r\n", passedSection);
+  assertStringIncludes(noChangelog, "## Notes\nHello\n\n## Verification");
+});
+
+Deno.test("parseVerificationCliArgs and runVerificationCli handle all flags, output files, and validation errors", async () => {
+  assertThrows(() => parseVerificationCliArgs([]), Error, "Required argument: --body-file");
+  assertThrows(() => parseVerificationCliArgs(["--body-file"]), Error, "Missing value");
+  assertThrows(() => parseVerificationCliArgs(["--body-file", "a.md", "--unknown"]), Error, "Unknown argument");
+  assertThrows(
+    () => parseVerificationCliArgs(["--body-file", "a.md", "--e2e-compile-status", "bogus"]),
+    Error,
+    "Invalid status",
+  );
+
+  const tmpDir = await Deno.makeTempDir();
+  try {
+    const inFile = `${tmpDir}/body.md`;
+    const outFile = `${tmpDir}/out.md`;
+    await Deno.writeTextFile(inFile, "## Notes\n\n**Full Changelog:** https://example.org/compare\n");
+
+    const updated = runVerificationCli([
+      "--body-file",
+      inFile,
+      "--output",
+      outFile,
+      "--release-build-status",
+      "passed",
+      "--release-run-url",
+      "https://github.com/jmoalves/levain/actions/runs/777",
+      "--e2e-compile-status",
+      "passed",
+      "--e2e-compile-url",
+      "https://github.com/jmoalves/levain/actions/runs/778",
+      "--e2e-bundle-status",
+      "passed",
+      "--e2e-bundle-url",
+      "https://github.com/jmoalves/levain/actions/runs/779",
+      "--client-status",
+      "pending",
+      "--client-note",
+      "Awaiting client smoke",
+    ]);
+
+    assertEquals(await Deno.readTextFile(outFile), updated);
+    assertStringIncludes(updated, "[Test - e2e (compile) #778]");
+    assertStringIncludes(updated, "[Test - e2e (bundle) #779]");
+    assertStringIncludes(updated, "Awaiting client smoke");
+
+    // Without --output returns updated string without writing a separate file
+    const direct = runVerificationCli(["--body-file", inFile, "--release-build-status", "pending"]);
+    assertStringIncludes(direct, "## Verification");
+  } finally {
+    await Deno.remove(tmpDir, { recursive: true });
+  }
+});

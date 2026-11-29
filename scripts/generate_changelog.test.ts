@@ -191,9 +191,13 @@ Deno.test("parseCliArgs, readOptionalFile, and runCli work end-to-end with files
       invPath,
       "--commits-file",
       commitsPath,
+      "--release-run-url",
+      "https://github.com/org/repo/actions/runs/555",
     ]);
     assertStringIncludes(output, "### ✨ New Features\n- **cmd:** hello (#1)");
     assertStringIncludes(output, "| 7-Zip | 26.06 |");
+    assertStringIncludes(output, "## Verification");
+    assertStringIncludes(output, "[Release workflow #555](https://github.com/org/repo/actions/runs/555)");
     assertStringIncludes(output, "https://github.com/org/repo/compare/v1.0.0...v1.1.0");
 
     // Without --commits-file produces empty-diff note

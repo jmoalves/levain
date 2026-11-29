@@ -139,6 +139,9 @@ export function parseE2eArgs(
 
   for (let i = 0; i < args.length; i++) {
     const arg = args[i];
+    if (arg === "--" && i === 0) {
+      continue;
+    }
 
     const readNextValue = (flag: string): string => {
       const next = args[i + 1];

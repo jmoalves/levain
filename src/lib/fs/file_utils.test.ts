@@ -105,16 +105,42 @@ if (!OsUtils.isWindows()) {
   });
 } 
 if (OsUtils.isWindows()) {
+  const runIcacls = (args: string[]): void => {
+    const out = new Deno.Command("icacls", { args, stdout: "piped", stderr: "piped" }).outputSync();
+    if (!out.success) {
+      throw new Error(`icacls ${args.join(" ")} failed: ${new TextDecoder().decode(out.stderr)}`);
+    }
+  };
+
+  const withDeniedWindowsDir = (fn: (lockedDir: string, lockedChild: string) => void): void => {
+    const lockedDir = TestHelper.getNewTempDir();
+    const lockedChild = path.join(lockedDir, "secret-child");
+    Deno.mkdirSync(lockedChild, { recursive: true });
+    const username = Deno.env.get("USERNAME") ?? Deno.env.get("USER") ?? "Everyone";
+    try {
+      runIcacls([lockedDir, "/inheritance:r", "/deny", `${username}:(OI)(CI)F`]);
+      fn(lockedDir, lockedChild);
+    } finally {
+      try {
+        runIcacls([lockedDir, "/remove:d", username]);
+        runIcacls([lockedDir, "/grant", `${username}:(OI)(CI)F`]);
+        runIcacls([lockedDir, "/reset", "/T"]);
+      } finally {
+        Deno.removeSync(lockedDir, { recursive: true });
+      }
+    }
+  };
+
   Deno.test("FileUtils - should detect read only folder on windows", () => {
-    const systemDrive = Deno.env.get("SystemDrive") ?? "C:";
-    const wpath = `${systemDrive}\\System Volume Information`;
-    const canWrite = FileUtils.canCreateTempFileInDir(wpath);
-    assertEquals(canWrite, false);
+    withDeniedWindowsDir((lockedDir) => {
+      const canWrite = FileUtils.canCreateTempFileInDir(lockedDir);
+      assertEquals(canWrite, false);
+    });
   });
   Deno.test("FileUtils - should detect a folder without permissions", () => {
-    const systemDrive = Deno.env.get("SystemDrive") ?? "C:";
-    const fileUri = `${systemDrive}\\System Volume Information`;
-    verifyFileReadWrite(fileUri, false, false);
+    withDeniedWindowsDir((_lockedDir, lockedChild) => {
+      verifyFileReadWrite(lockedChild, false, false);
+    });
   });
 }
 Deno.test("FileUtils - should not read or write a folder that does not exist", () => {

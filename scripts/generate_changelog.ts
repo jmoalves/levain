@@ -6,6 +6,8 @@
  * releases with zero external dependencies.
  */
 
+import { renderVerificationSection } from "./release_verification.ts";
+
 export interface RawCommitRecord {
   subject: string;
   body: string;
@@ -30,6 +32,7 @@ export interface ChangelogInput {
   toVersion: string;
   denoVersion: string;
   inventoryMarkdown?: string;
+  releaseRunUrl?: string;
   records: RawCommitRecord[];
 }
 
@@ -40,6 +43,7 @@ export interface CliChangelogArgs {
   denoVersion: string;
   inventoryPath?: string;
   commitsFile?: string;
+  releaseRunUrl?: string;
 }
 
 const SKIP_SUBJECT_PATTERNS = [
@@ -253,6 +257,8 @@ export function renderChangelog(input: ChangelogInput): string {
   }
 
   lines.push("");
+  lines.push(renderVerificationSection({ releaseRunUrl: input.releaseRunUrl }));
+  lines.push("");
   lines.push(`**Full Changelog:** https://github.com/${input.repo}/compare/${fromTag}...${toTag}`);
 
   return lines.join("\n") + "\n";
@@ -265,6 +271,7 @@ export function parseCliArgs(args: string[]): CliChangelogArgs {
   let denoVersion = "";
   let inventoryPath: string | undefined;
   let commitsFile: string | undefined;
+  let releaseRunUrl: string | undefined;
 
   const takeValue = (flag: string, idx: number): string => {
     if (idx + 1 >= args.length || !args[idx + 1]) {
@@ -294,6 +301,9 @@ export function parseCliArgs(args: string[]): CliChangelogArgs {
       case "--commits-file":
         commitsFile = takeValue(arg, i++);
         break;
+      case "--release-run-url":
+        releaseRunUrl = takeValue(arg, i++);
+        break;
       default:
         throw new Error(`Unknown argument: ${arg}`);
     }
@@ -303,7 +313,7 @@ export function parseCliArgs(args: string[]): CliChangelogArgs {
     throw new Error("Required arguments: --from <version> --to <version> --deno-version <version>");
   }
 
-  return { repo, fromVersion, toVersion, denoVersion, inventoryPath, commitsFile };
+  return { repo, fromVersion, toVersion, denoVersion, inventoryPath, commitsFile, releaseRunUrl };
 }
 
 export function readOptionalFile(filePath?: string): string | undefined {
@@ -330,6 +340,7 @@ export function runCli(args: string[]): string {
     toVersion: parsed.toVersion,
     denoVersion: parsed.denoVersion,
     inventoryMarkdown,
+    releaseRunUrl: parsed.releaseRunUrl,
     records: parseGitLogRecords(rawCommits),
   });
 }

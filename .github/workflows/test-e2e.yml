@@ -4,6 +4,28 @@ permissions:
   contents: read
 
 on:
+  workflow_call:
+    inputs:
+      levainVersion:
+        description: "Published Levain version to validate"
+        required: true
+        type: string
+      buildMode:
+        description: "Runtime variant to test ('compile' or 'bundle')"
+        required: false
+        type: string
+        default: compile
+      packages:
+        description: "Optional package subset to install"
+        required: false
+        type: string
+        default: ""
+      denoVersion:
+        description: "Deno version for verification script"
+        required: false
+        type: string
+        default: "2.9.8"
+
   workflow_dispatch:
     inputs:
       levainVersion:
@@ -49,7 +71,7 @@ jobs:
         shell: pwsh
         env:
           GITHUB_REF_VALUE: ${{ github.ref }}
-          BUILD_FROM_REF: ${{ github.event.inputs.buildFromRef }}
+          BUILD_FROM_REF: ${{ inputs.buildFromRef }}
         run: Write-Output "REF=$env:GITHUB_REF_VALUE BUILD_FROM_REF=$env:BUILD_FROM_REF"
 
       - name: Checkout repository (for verification script and optional branch build)
@@ -58,11 +80,11 @@ jobs:
           persist-credentials: false
 
       - name: Install Levain from current branch (buildFromRef)
-        if: ${{ github.event.inputs.buildFromRef == 'true' }}
+        if: ${{ inputs.buildFromRef == true }}
         shell: pwsh
         env:
-          INPUT_DENO_VERSION: ${{ github.event.inputs.denoVersion }}
-          INPUT_BUILD_MODE: ${{ github.event.inputs.buildMode || 'compile' }}
+          INPUT_DENO_VERSION: ${{ inputs.denoVersion }}
+          INPUT_BUILD_MODE: ${{ inputs.buildMode || 'compile' }}
           REPOSITORY: ${{ github.repository }}
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
@@ -101,11 +123,11 @@ jobs:
           Add-Content -Path $env:GITHUB_PATH -Value (Join-Path $levainHome "levain")
 
       - name: Install Levain from published release
-        if: ${{ github.event.inputs.buildFromRef != 'true' }}
+        if: ${{ inputs.buildFromRef != true }}
         shell: pwsh
         env:
-          INPUT_LEVAIN_VERSION: ${{ github.event.inputs.levainVersion }}
-          INPUT_BUILD_MODE: ${{ github.event.inputs.buildMode || 'compile' }}
+          INPUT_LEVAIN_VERSION: ${{ inputs.levainVersion }}
+          INPUT_BUILD_MODE: ${{ inputs.buildMode || 'compile' }}
           RELEASE_TAG_NAME: ${{ github.event.release.tag_name }}
           REPOSITORY: ${{ github.repository }}
         run: |
@@ -162,7 +184,7 @@ jobs:
         shell: pwsh
         working-directory: ${{ runner.temp }}
         env:
-          INPUT_PACKAGES: ${{ github.event.inputs.packages }}
+          INPUT_PACKAGES: ${{ inputs.packages }}
         run: |
           $ErrorActionPreference = "Stop"
           $defaultPkgFile = Join-Path $env:GITHUB_WORKSPACE "testing\e2e\default-packages.txt"
@@ -234,12 +256,12 @@ jobs:
         shell: pwsh
         working-directory: ${{ runner.temp }}
         env:
-          INPUT_LEVAIN_VERSION: ${{ github.event.inputs.levainVersion }}
-          INPUT_BUILD_MODE: ${{ github.event.inputs.buildMode || 'compile' }}
+          INPUT_LEVAIN_VERSION: ${{ inputs.levainVersion }}
+          INPUT_BUILD_MODE: ${{ inputs.buildMode || 'compile' }}
           RELEASE_TAG_NAME: ${{ github.event.release.tag_name }}
-          BUILD_FROM_REF: ${{ github.event.inputs.buildFromRef }}
-          INPUT_PACKAGES: ${{ github.event.inputs.packages }}
-          INPUT_DENO_VERSION: ${{ github.event.inputs.denoVersion }}
+          BUILD_FROM_REF: ${{ inputs.buildFromRef }}
+          INPUT_PACKAGES: ${{ inputs.packages }}
+          INPUT_DENO_VERSION: ${{ inputs.denoVersion }}
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           $ErrorActionPreference = "Stop"
