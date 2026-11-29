@@ -44,9 +44,12 @@ export const DEFAULT_E2E_REPOSITORY = "jmoalves/levain";
 export const BUILTIN_VERIFY_SCRIPT = path.join("testing", "e2e", "verify-e2e.ts");
 export const GET_DENO_CMD = path.join("githubScripts", "get-deno.cmd");
 
+export type E2eBuildMode = "compile" | "bundle";
+
 export interface E2eRunnerOptions {
   local: boolean;
   fromSource: boolean;
+  buildMode: E2eBuildMode;
   levainVersion?: string;
   repository: string;
   repos: string[];
@@ -107,6 +110,7 @@ export function parseE2eArgs(
 ): E2eRunnerOptions {
   let local = false;
   let explicitFromSource = false;
+  let buildModeRaw = "compile";
   let levainVersion: string | undefined;
   let repository = DEFAULT_E2E_REPOSITORY;
   const repos: string[] = [];
@@ -153,6 +157,10 @@ export function parseE2eArgs(
       keepRemote = true;
     } else if (arg === "--skip-concurrency") {
       testConcurrency = false;
+    } else if (arg === "--build-mode") {
+      buildModeRaw = assertSafeValue(readNextValue("--build-mode"), "--build-mode");
+    } else if (arg.startsWith("--build-mode=")) {
+      buildModeRaw = assertSafeValue(arg.slice("--build-mode=".length), "--build-mode");
     } else if (arg === "--levain-version") {
       levainVersion = assertSafeValue(readNextValue("--levain-version"), "--levain-version");
     } else if (arg.startsWith("--levain-version=")) {
@@ -186,6 +194,11 @@ export function parseE2eArgs(
     }
   }
 
+  if (buildModeRaw !== "compile" && buildModeRaw !== "bundle") {
+    throw new Error(`Invalid --build-mode '${buildModeRaw}'. Expected 'compile' or 'bundle'.`);
+  }
+  const buildMode: E2eBuildMode = buildModeRaw;
+
   if (explicitFromSource && levainVersion) {
     throw new Error("Cannot combine --from-source with --levain-version.");
   }
@@ -214,6 +227,7 @@ export function parseE2eArgs(
   return {
     local,
     fromSource: !levainVersion,
+    buildMode,
     levainVersion,
     repository,
     repos: finalRepos,
@@ -237,6 +251,28 @@ function quoteCmdSafe(value: string): string {
   return base;
 }
 
+export function resolveLocalLevainCommand(
+  levainDir: string,
+  buildMode: E2eBuildMode,
+): { cmd: string; prefixArgs: string[] } {
+  if (buildMode === "bundle") {
+    return {
+      cmd: path.join(levainDir, "build", "deno.exe"),
+      prefixArgs: [
+        "run",
+        "--no-check",
+        "--cached-only",
+        "--allow-all",
+        path.join(levainDir, "build", "levain.bundle.js"),
+      ],
+    };
+  }
+  return {
+    cmd: path.join(levainDir, "build", "levain.exe"),
+    prefixArgs: [],
+  };
+}
+
 /**
  * Builds a hardened PowerShell command that downloads `install.ps1` over TLS 1.2 into a
  * temp file (avoiding `iwr | iex`) and reads all dynamic inputs from environment variables.
@@ -246,6 +282,7 @@ export function buildReleaseInstallPsCommand(): string {
     "$ErrorActionPreference = 'Stop'",
     "[Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12",
     "$levainHeadless = 'true'",
+    "$levainBundle = $env:E2E_LEVAIN_BUNDLE",
     "$levainVersion = $env:E2E_LEVAIN_VERSION",
     "$levainRepository = $env:E2E_LEVAIN_REPOSITORY",
     "$levainHome = $env:E2E_LEVAIN_HOME",
@@ -285,10 +322,13 @@ export function buildRemoteE2eCmdScript(params: {
   const pkgCsv = opts.packages.join(",");
 
   if (opts.fromSource) {
+    const buildCmd = opts.buildMode === "bundle"
+      ? "call scripts\\levain-build.cmd --bundle target || exit /b 1"
+      : "call scripts\\levain-build.cmd target || exit /b 1";
     lines.push(
       `tar -xzf "..\\${remoteArchive}" -C "." || exit /b 1`,
       `call scripts\\devLevain.cmd ${opts.denoVersion} || exit /b 1`,
-      "call scripts\\levain-build.cmd target || exit /b 1",
+      buildCmd,
       `call target\\levain.cmd ${addRepoArgs} --levainHome "%E2E_LEVAIN_HOME%" --skip-levain-updates --skip-auto-clean install --force levain || exit /b 1`,
     );
   } else {
@@ -296,6 +336,7 @@ export function buildRemoteE2eCmdScript(params: {
     const installScriptUrl = `https://github.com/${opts.repository}/releases/download/v${version}/install.ps1`;
     lines.push(
       `set "E2E_LEVAIN_VERSION=${version}"`,
+      `set "E2E_LEVAIN_BUNDLE=${opts.buildMode === "bundle" ? "true" : "false"}"`,
       `set "E2E_LEVAIN_REPOSITORY=${opts.repository}"`,
       `set "E2E_LEVAIN_REPO=${opts.repos[0]}"`,
       `set "E2E_INSTALL_URL=${installScriptUrl}"`,
@@ -322,7 +363,7 @@ export function buildRemoteE2eCmdScript(params: {
   const expectedVerFlag = opts.levainVersion ? ` --expected-version ${quoteCmdSafe(opts.levainVersion)}` : "";
   const concurrencyFlag = opts.testConcurrency ? "" : " --skip-concurrency";
   lines.push(
-    `bin\\deno.exe run --allow-all "${verifyPath}" --levain-home "%E2E_LEVAIN_HOME%" --packages "${pkgCsv}"${expectedVerFlag}${concurrencyFlag} || exit /b 1`,
+    `bin\\deno.exe run --allow-all "${verifyPath}" --levain-home "%E2E_LEVAIN_HOME%" --packages "${pkgCsv}" --expected-mode ${opts.buildMode}${expectedVerFlag}${concurrencyFlag} || exit /b 1`,
   );
 
   if (remoteCustomVerifyScript) {
@@ -371,13 +412,17 @@ export async function runWindowsE2e(
         const devRes = await deps.runCommand("cmd.exe", ["/c", "scripts\\devLevain.cmd", opts.denoVersion], true);
         if (devRes.code !== 0) return { status: "failed", exitCode: devRes.code };
         const buildDir = path.join(localTempDir, "target");
-        const buildRes = await deps.runCommand("cmd.exe", ["/c", "scripts\\levain-build.cmd", buildDir], true);
+        const buildArgs = opts.buildMode === "bundle"
+          ? ["/c", "scripts\\levain-build.cmd", "--bundle", buildDir]
+          : ["/c", "scripts\\levain-build.cmd", buildDir];
+        const buildRes = await deps.runCommand("cmd.exe", buildArgs, true);
         if (buildRes.code !== 0) return { status: "failed", exitCode: buildRes.code };
-        // Invoke compiled levain.exe directly (avoiding cmd.exe metacharacter parsing on --repo)
-        const builtExe = path.join(buildDir, "build", "levain.exe");
+        // Invoke compiled levain.exe or bundled deno.exe directly (avoiding cmd.exe metacharacter parsing on --repo)
+        const builtLevain = resolveLocalLevainCommand(buildDir, opts.buildMode);
         const installLevainRes = await deps.runCommand(
-          builtExe,
+          builtLevain.cmd,
           [
+            ...builtLevain.prefixArgs,
             ...addRepoArgs,
             "--levainHome",
             localHome,
@@ -395,12 +440,14 @@ export async function runWindowsE2e(
         const installUrl = `https://github.com/${opts.repository}/releases/download/v${version}/install.ps1`;
         const prevEnv: Record<string, string | undefined> = {
           E2E_LEVAIN_VERSION: Deno.env.get("E2E_LEVAIN_VERSION"),
+          E2E_LEVAIN_BUNDLE: Deno.env.get("E2E_LEVAIN_BUNDLE"),
           E2E_LEVAIN_REPOSITORY: Deno.env.get("E2E_LEVAIN_REPOSITORY"),
           E2E_LEVAIN_HOME: Deno.env.get("E2E_LEVAIN_HOME"),
           E2E_LEVAIN_REPO: Deno.env.get("E2E_LEVAIN_REPO"),
           E2E_INSTALL_URL: Deno.env.get("E2E_INSTALL_URL"),
         };
         Deno.env.set("E2E_LEVAIN_VERSION", version);
+        Deno.env.set("E2E_LEVAIN_BUNDLE", opts.buildMode === "bundle" ? "true" : "false");
         Deno.env.set("E2E_LEVAIN_REPOSITORY", opts.repository);
         Deno.env.set("E2E_LEVAIN_HOME", localHome);
         Deno.env.set("E2E_LEVAIN_REPO", opts.repos[0]);
@@ -420,19 +467,25 @@ export async function runWindowsE2e(
         }
       }
 
-      const installedExe = path.join(localHome, "levain", "build", "levain.exe");
-      const baseExeArgs = ["--levainHome", localHome, "--skip-levain-updates", "--skip-auto-clean"];
+      const installedLevain = resolveLocalLevainCommand(path.join(localHome, "levain"), opts.buildMode);
+      const baseExeArgs = [
+        ...installedLevain.prefixArgs,
+        "--levainHome",
+        localHome,
+        "--skip-levain-updates",
+        "--skip-auto-clean",
+      ];
 
       if (!opts.fromSource && opts.repos.length > 1) {
         const extraRepoArgs = opts.repos.slice(1).flatMap((r) => ["--addRepo", r]);
-        const addRes = await deps.runCommand(installedExe, [...baseExeArgs, ...extraRepoArgs, "list"], true);
+        const addRes = await deps.runCommand(installedLevain.cmd, [...baseExeArgs, ...extraRepoArgs, "list"], true);
         if (addRes.code !== 0) return { status: "failed", exitCode: addRes.code };
       }
 
-      const installPkgsRes = await deps.runCommand(installedExe, [...baseExeArgs, "install", ...opts.packages], true);
+      const installPkgsRes = await deps.runCommand(installedLevain.cmd, [...baseExeArgs, "install", ...opts.packages], true);
       if (installPkgsRes.code !== 0) return { status: "failed", exitCode: installPkgsRes.code };
 
-      const updateRes = await deps.runCommand(installedExe, [...baseExeArgs, "update"], true);
+      const updateRes = await deps.runCommand(installedLevain.cmd, [...baseExeArgs, "update"], true);
       if (updateRes.code !== 0) return { status: "failed", exitCode: updateRes.code };
 
       const verifyArgs = [
@@ -443,6 +496,8 @@ export async function runWindowsE2e(
         localHome,
         "--packages",
         opts.packages.join(","),
+        "--expected-mode",
+        opts.buildMode,
       ];
       if (!opts.testConcurrency) {
         verifyArgs.push("--skip-concurrency");

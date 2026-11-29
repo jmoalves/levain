@@ -19,10 +19,13 @@
 import * as os from "node:os";
 import * as path from "node:path";
 
+export type ExpectedBuildMode = "compile" | "bundle";
+
 export interface VerifyOptions {
   levainHome: string;
   packages: string[];
   expectedVersion?: string;
+  expectedMode?: ExpectedBuildMode;
   skipConcurrency: boolean;
 }
 
@@ -81,6 +84,7 @@ export function parseVerifyArgs(
   let levainHome = defaultHome;
   const packages: string[] = [];
   let expectedVersion: string | undefined;
+  let expectedModeRaw: string | undefined;
   let skipConcurrency = false;
 
   for (let i = 0; i < args.length; i++) {
@@ -108,6 +112,10 @@ export function parseVerifyArgs(
       expectedVersion = readNext("--expected-version");
     } else if (arg.startsWith("--expected-version=")) {
       expectedVersion = arg.slice("--expected-version=".length);
+    } else if (arg === "--expected-mode") {
+      expectedModeRaw = readNext("--expected-mode");
+    } else if (arg.startsWith("--expected-mode=")) {
+      expectedModeRaw = arg.slice("--expected-mode=".length);
     } else {
       throw new Error(`Unknown option: ${arg}`);
     }
@@ -123,6 +131,14 @@ export function parseVerifyArgs(
       throw new Error(`Invalid --expected-version '${expectedVersion}'. Expected major.minor.patch.`);
     }
   }
+  let expectedMode: ExpectedBuildMode | undefined;
+  if (expectedModeRaw !== undefined) {
+    const trimmedMode = expectedModeRaw.trim();
+    if (trimmedMode !== "compile" && trimmedMode !== "bundle") {
+      throw new Error(`Invalid --expected-mode '${trimmedMode}'. Expected 'compile' or 'bundle'.`);
+    }
+    expectedMode = trimmedMode;
+  }
   for (const pkg of packages) {
     assertValidPackageName(pkg);
   }
@@ -131,6 +147,7 @@ export function parseVerifyArgs(
     levainHome: path.resolve(levainHome),
     packages,
     expectedVersion,
+    expectedMode,
     skipConcurrency,
   };
 }
@@ -350,6 +367,29 @@ export async function runVerification(opts: VerifyOptions, deps: VerifyDeps): Pr
       : `neither build/levain.exe nor build/deno.exe + build/levain.bundle.js exists under ${levainDir}`,
     logger,
   );
+  if (opts.expectedMode === "compile") {
+    assertOk(
+      invocation!.mode === "compiled",
+      `runtime mode matches expected 'compile' (got '${invocation!.mode}')`,
+      logger,
+    );
+    assertOk(
+      !deps.pathExists(path.join(levainDir, "build", "levain.bundle.js"), "file"),
+      "compiled installation does not leave stale build/levain.bundle.js",
+      logger,
+    );
+  } else if (opts.expectedMode === "bundle") {
+    assertOk(
+      invocation!.mode === "bundled",
+      `runtime mode matches expected 'bundle' (got '${invocation!.mode}')`,
+      logger,
+    );
+    assertOk(
+      !deps.pathExists(path.join(levainDir, "build", "levain.exe"), "file"),
+      "bundled installation does not contain build/levain.exe",
+      logger,
+    );
+  }
   const runLevain = (args: string[]) => deps.runProcess(invocation!.cmd, [...invocation!.prefixArgs, ...args]);
   assertOk(deps.pathExists(registryDir, "dir"), `registry dir exists at ${registryDir}`, logger);
   assertOk(
