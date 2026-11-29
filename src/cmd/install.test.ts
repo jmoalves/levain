@@ -447,4 +447,19 @@ Deno.test("Install.savePreviousInstall falls back to copy+remove on EXDEV cross-
   const backups = [...Deno.readDirSync(config2.configPaths.levainBackupDir)].map((e) => e.name);
   assert(backups.length >= 1);
   assert(existsSync(path.join(config2.configPaths.levainBackupDir, backups[0], "exdev-pkg", "v1")));
+
+  // Non-EXDEV renameSync errors must not fall back silently and must propagate via errorSaving
+  const config3 = await createConfigForHome(levainHome, repoDir);
+  const permStub = stub(Deno, "renameSync", () => {
+    throw new Deno.errors.PermissionDenied("locked directory");
+  });
+  try {
+    await assertRejects(
+      async () => await new Install(config3).execute(["--force", "exdev-pkg"]),
+      Error,
+      t("cmd.install.errorSaving", { pkg: "exdev-pkg" }),
+    );
+  } finally {
+    permStub.restore();
+  }
 });

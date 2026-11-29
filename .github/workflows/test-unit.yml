@@ -61,13 +61,23 @@ jobs:
           DENO_VERSION: ${{ steps.deno_ver.outputs.version }}
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Typecheck, lint, i18n, and tooling tests
+      - name: Typecheck, lint, i18n, and Linux unit tests with coverage
         run: |
           deno --version
           deno check --frozen levain.ts
           deno lint
           deno task check:i18n
-          deno test --frozen --allow-all scripts/ testing/ levain.test.ts
+          rm -rf coverage coverage-linux
+          mkdir -p coverage
+          deno test --frozen --allow-all --parallel --coverage=coverage-linux
+          deno coverage coverage-linux --lcov --output=coverage/levain-linux.lcov
+
+      - name: Upload Linux coverage report to Codecov
+        uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
+        with:
+          token: ${{ secrets.CODECOV_TOKEN }}
+          slug: ${{ github.repository }}
+          files: coverage/levain-linux.lcov
 
   unit-win:
     runs-on: windows-latest

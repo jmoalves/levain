@@ -246,6 +246,30 @@ Deno.test("JsonSet should set an attr when file is empty", () => {
   assertEquals(json.pathProperty, "newValue");
 });
 
+Deno.test("JsonSet should reject dash-prefixed filename/property and handle null JSON file", async () => {
+  const action = getJsonSetAction();
+
+  await assertRejects(
+    () => action.execute(TestHelper.mockPackage(), ["--", "--badfile.json", "prop", "val"]),
+    Error,
+    "Missing parameters. jsonSet [--ifNotExists] filename property value",
+  );
+  await assertRejects(
+    () => action.execute(TestHelper.mockPackage(), ["--", "file.json", "--badprop", "val"]),
+    Error,
+    "Missing parameters. jsonSet [--ifNotExists] filename property value",
+  );
+
+  const nullFile = Deno.makeTempFileSync();
+  try {
+    Deno.writeTextFileSync(nullFile, "null");
+    await action.execute(TestHelper.mockPackage(), [nullFile, "key", "val"]);
+    assertEquals(JSON.parse(Deno.readTextFileSync(nullFile)), { key: "val" });
+  } finally {
+    Deno.removeSync(nullFile);
+  }
+});
+
 function getJsonSetAction() {
   const config = TestHelper.getConfig();
   return new JsonSet(config);

@@ -8,3 +8,11 @@ coverage:
       default:
         target: auto
         threshold: 1%
+
+ignore:
+  - "**/*.test.ts"
+  - "**/mock_*.ts"
+  - "**/*_mock.ts"
+  - "**/test_logger.ts"
+  - "**/cliffy_test_helper.ts"
+  - "src/lib/test/**"

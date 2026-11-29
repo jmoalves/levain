@@ -766,3 +766,62 @@ Deno.test("OsUtils.windowsPowershellEnv strips PSModulePath case-insensitively a
     "default windowsPowershellEnv must strip PSModulePath",
   );
 });
+
+Deno.test("OsUtils edge cases: onlyInWindows(false), windowsToBashPath, resolvePath, findInPath dir/PATHEXT, and POSIX helpers", async () => {
+  // onlyInWindows(false) logs warning instead of throwing when not on Windows
+  const isWinFalse = stub(OsUtils, "isWindows", () => false);
+  try {
+    OsUtils.onlyInWindows(false);
+  } finally {
+    isWinFalse.restore();
+  }
+
+  // windowsToBashPath covers already-POSIX and relative Windows paths
+  assertEquals(OsUtils.windowsToBashPath("/already/unix/path"), "/already/unix/path");
+  assertEquals(OsUtils.windowsToBashPath("rel\\dir\\file.txt"), "rel/dir/file.txt");
+
+  // resolvePath returns empty string for empty input
+  assertEquals(OsUtils.resolvePath(""), "");
+
+  // findInPath skips directories matching the binary name and falls back when PATHEXT has no allowed extensions
+  const dir = TestHelper.getNewTempDir();
+  await Deno.mkdir(path.join(dir, "samedir.EXE"), { recursive: true });
+  const exePath = path.join(dir, "fallbacktool.EXE");
+  Deno.writeTextFileSync(exePath, "");
+  const envStub = stub(Deno.env, "get", (key: string) => {
+    if (key === "PATH") return dir;
+    if (key === "PATHEXT") return ".VBS;.JS";
+    return undefined;
+  });
+  const isWinTrue = stub(OsUtils, "isWindows", () => true);
+  try {
+    assertEquals(OsUtils.findInPath("samedir"), undefined);
+    assertEquals(OsUtils.findInPath("fallbacktool"), exePath);
+  } finally {
+    isWinTrue.restore();
+    envStub.restore();
+  }
+
+  // POSIX-only: removePermissions sets mode 0 and createShortcut propagates non-NotFound lstat errors
+  if (!OsUtils.isWindows()) {
+    const tmpFile = TestHelper.getNewTempFile();
+    try {
+      OsUtils.removePermissions(tmpFile);
+      assertEquals((Deno.statSync(tmpFile).mode ?? 0) & 0o777, 0);
+    } finally {
+      Deno.chmodSync(tmpFile, 0o644);
+    }
+
+    const lstatStub = stub(Deno, "lstatSync", () => {
+      throw new Deno.errors.PermissionDenied("cannot lstat");
+    });
+    try {
+      await assertRejects(
+        () => OsUtils.createShortcut(tmpFile, dir),
+        Deno.errors.PermissionDenied,
+      );
+    } finally {
+      lstatStub.restore();
+    }
+  }
+});

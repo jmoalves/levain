@@ -158,6 +158,16 @@ Deno.test("install inserts template into discovered profile", async () => {
     assertEquals(insertedProfile, "C:\\Users\\test\\.bashrc");
     assertStringIncludes(insertedText, "PS1");
     assertStringIncludes(insertedText, "source '/c/levain/levain.sh'");
+
+    // Without explicit profile argument, install() discovers it via findProfile()
+    const profileCandidatesStub = mockProfileCandidates(mockHome);
+    try {
+      const autoInitializer = new BashInitializer("C:\\levain");
+      await autoInitializer.install();
+      assertEquals(insertedProfile, path.join(mockHome, ".bashrc"));
+    } finally {
+      profileCandidatesStub.restore();
+    }
   } finally {
     insertStub.restore();
     existsStub.restore();

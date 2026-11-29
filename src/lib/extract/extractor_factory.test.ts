@@ -103,4 +103,9 @@ Deno.test("ExtractorFactory.createExtractor should throw Error on unsupported ty
     Error,
     "archive.unknown - file not supported (2).",
   );
+  assertThrows(
+    () => factory.createExtractor(config, ""),
+    Error,
+    " - file not supported (2).",
+  );
 });

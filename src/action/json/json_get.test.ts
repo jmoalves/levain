@@ -147,3 +147,17 @@ Deno.test("JsonGet - should get simple string property with dots", async () => {
 
   assertEquals(config.getVar(varName), "dotValue");
 });
+
+Deno.test("JsonGet should reject dash-prefixed filename or property after --", async () => {
+  const action = new JsonGet(TestHelper.getConfig());
+  await assertRejects(
+    () => action.execute(TestHelper.mockPackage(), ["--setVar=v", "--", "--badfile.json", "prop"]),
+    Error,
+    "Missing parameters. jsonGet --setVar=VAR filename property",
+  );
+  await assertRejects(
+    () => action.execute(TestHelper.mockPackage(), ["--setVar=v", "--", "file.json", "--badprop"]),
+    Error,
+    "Missing parameters. jsonGet --setVar=VAR filename property",
+  );
+});

@@ -150,3 +150,32 @@ Deno.test("FileProgress.copyWithProgress should fail after 3 retries on size mis
   assertEquals(tempFiles.length, 0);
   assertEquals(existsSync(path.join(dir, "nonexistent")), false);
 });
+
+Deno.test("FileProgress.copyWithProgress rejects undefined reader and handles untitled zero-size reader", async () => {
+  const dir = TestHelper.getNewTempDir();
+  const dst = path.join(dir, "empty.txt");
+
+  await assertRejects(
+    () => FileProgress.copyWithProgress(undefined as unknown as ProgressReader, dst),
+    Error,
+    "Reader undefined",
+  );
+
+  const untitledEmptyReader: ProgressReader = {
+    name: "empty",
+    title: "",
+    size: 0,
+    bytesCompleted: 0,
+    progressBar: undefined,
+    modificationTime: null,
+    rewind() {},
+    read() {
+      return Promise.resolve(null);
+    },
+    close() {
+      return Promise.resolve();
+    },
+  };
+  await FileProgress.copyWithProgress(untitledEmptyReader, dst);
+  assertEquals(await Deno.readTextFile(dst), "");
+});
