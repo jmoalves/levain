@@ -104,8 +104,12 @@ Using the **exact same** `LEVAIN_TEST_SSH_CONFIG` and `LEVAIN_TEST_HOST` contrac
 # openliberty-runtime-latest, vscode, deno, jq)
 deno task test:e2e:windows
 
-# Validate a specific published pre-release via install.ps1
-deno task test:e2e:windows -- --levain-version 1.1.0
+# Build and validate the bundled variant (official deno.exe + levain.bundle.js, no levain.exe)
+deno task test:e2e:windows -- --build-mode bundle
+
+# Validate a specific published pre-release via install.ps1 (compiled or bundle)
+deno task test:e2e:windows -- --levain-version 1.1.3
+deno task test:e2e:windows -- --levain-version 1.1.3 --build-mode bundle
 
 # Validate external/private recipe catalogs using a curated package file owned by that catalog
 # (plain text, one package per line, `#` comments allowed) plus an optional custom TypeScript verifier
@@ -117,6 +121,7 @@ deno task test:e2e:windows -- \
 
 # Run locally on a Windows workstation (uses an isolated temporary levainHome)
 deno task test:e2e:windows -- --local --packages git,jdk-21-ibm-latest,maven-latest
+deno task test:e2e:windows -- --local --build-mode bundle --packages git,jdk-21-ibm-latest,maven-latest
 ```
 
 ---

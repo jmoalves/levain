@@ -235,6 +235,7 @@ jobs:
         working-directory: ${{ runner.temp }}
         env:
           INPUT_LEVAIN_VERSION: ${{ github.event.inputs.levainVersion }}
+          INPUT_BUILD_MODE: ${{ github.event.inputs.buildMode || 'compile' }}
           RELEASE_TAG_NAME: ${{ github.event.release.tag_name }}
           BUILD_FROM_REF: ${{ github.event.inputs.buildFromRef }}
           INPUT_PACKAGES: ${{ github.event.inputs.packages }}
@@ -246,6 +247,10 @@ jobs:
           if ($denoVer -notmatch '^[0-9]+\.[0-9]+\.[0-9]+$') {
             throw "Invalid denoVersion: $denoVer"
           }
+          $buildMode = if ($env:INPUT_BUILD_MODE) { $env:INPUT_BUILD_MODE.Trim() } else { "compile" }
+          if ($buildMode -ne "compile" -and $buildMode -ne "bundle") {
+            throw "Invalid buildMode: $buildMode"
+          }
 
           $denoBinDir = Join-Path $env:GITHUB_WORKSPACE "bin"
           $denoExe = Join-Path $denoBinDir "deno.exe"
@@ -256,7 +261,7 @@ jobs:
           }
 
           $verifyScript = Join-Path $env:GITHUB_WORKSPACE "testing\e2e\verify-e2e.ts"
-          $verifyArgs = @("run", "--allow-all", $verifyScript, "--levain-home", "$HOME\levain")
+          $verifyArgs = @("run", "--allow-all", $verifyScript, "--levain-home", "$HOME\levain", "--expected-mode", $buildMode)
 
           if ($env:BUILD_FROM_REF -ne "true") {
             $expectedVer = if ($env:INPUT_LEVAIN_VERSION) { $env:INPUT_LEVAIN_VERSION.Trim() } else { "" }

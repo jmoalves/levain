@@ -15,6 +15,7 @@ import {
   main,
   parseE2eArgs,
   parsePackagesFileContent,
+  resolveLocalLevainCommand,
   runWindowsE2e,
 } from "./run-windows-e2e.ts";
 import { CONTRACT_DOCS, type RunnerDeps, SSH_CONFIG_ENV, SSH_HOST_ENV } from "./run-windows-tests.ts";
@@ -37,6 +38,7 @@ Deno.test("run-windows-e2e - parseE2eArgs", async (t) => {
     const opts = parseE2eArgs([]);
     assertEquals(opts.local, false);
     assertEquals(opts.fromSource, true);
+    assertEquals(opts.buildMode, "compile");
     assertEquals(opts.levainVersion, undefined);
     assertEquals(opts.repository, DEFAULT_E2E_REPOSITORY);
     assertEquals(opts.repos, [DEFAULT_E2E_REPO]);
@@ -51,6 +53,8 @@ Deno.test("run-windows-e2e - parseE2eArgs", async (t) => {
     const opts = parseE2eArgs([
       "--levain-version",
       "1.1.0",
+      "--build-mode",
+      "bundle",
       "--repository=owner/levain",
       "--repo",
       "https://example.org/base-pkgs.git",
@@ -67,6 +71,7 @@ Deno.test("run-windows-e2e - parseE2eArgs", async (t) => {
     ]);
     assertEquals(opts.local, true);
     assertEquals(opts.fromSource, false);
+    assertEquals(opts.buildMode, "bundle");
     assertEquals(opts.levainVersion, "1.1.0");
     assertEquals(opts.repository, "owner/levain");
     assertEquals(opts.repos, [
@@ -80,9 +85,10 @@ Deno.test("run-windows-e2e - parseE2eArgs", async (t) => {
     assertEquals(opts.testConcurrency, false);
   });
 
-  await t.step("supports --from-source, --levain-version=, --repository, --verify=, and --deno-version", () => {
+  await t.step("supports --from-source, --build-mode=, --levain-version=, --repository, --verify=, and --deno-version", () => {
     const srcOpts = parseE2eArgs([
       "--from-source",
+      "--build-mode=bundle",
       "--repository",
       "org/levain",
       "--verify=/tmp/v.ts",
@@ -90,17 +96,21 @@ Deno.test("run-windows-e2e - parseE2eArgs", async (t) => {
       "2.10.0",
     ]);
     assertEquals(srcOpts.fromSource, true);
+    assertEquals(srcOpts.buildMode, "bundle");
     assertEquals(srcOpts.repository, "org/levain");
     assertEquals(srcOpts.verifyScript, "/tmp/v.ts");
     assertEquals(srcOpts.denoVersion, "2.10.0");
 
-    const verOpts = parseE2eArgs(["--levain-version=1.2.3"]);
+    const verOpts = parseE2eArgs(["--levain-version=1.2.3", "--build-mode=compile"]);
     assertEquals(verOpts.fromSource, false);
+    assertEquals(verOpts.buildMode, "compile");
     assertEquals(verOpts.levainVersion, "1.2.3");
   });
 
   await t.step("rejects invalid flags, missing values, leading dashes, unsafe chars, smart quotes, and conflicts", () => {
     assertThrows(() => parseE2eArgs(["--unknown"]), Error, "Unknown option");
+    assertThrows(() => parseE2eArgs(["--build-mode", "invalid"]), Error, "Invalid --build-mode");
+    assertThrows(() => parseE2eArgs(["--build-mode"]), Error, "Missing value");
     assertThrows(() => parseE2eArgs(["--from-source", "--levain-version", "1.1.0"]), Error, "Cannot combine");
     assertThrows(() => parseE2eArgs(["--levain-version", "latest"]), Error, "Invalid --levain-version");
     assertThrows(() => parseE2eArgs(["--levain-version"]), Error, "Missing value");
@@ -161,8 +171,17 @@ Deno.test("run-windows-e2e - parseE2eArgs", async (t) => {
 Deno.test("run-windows-e2e - script and cleanup builders", () => {
   const psInstall = buildReleaseInstallPsCommand();
   assertStringIncludes(psInstall, "Tls12");
+  assertStringIncludes(psInstall, "$levainBundle = $env:E2E_LEVAIN_BUNDLE");
   assertStringIncludes(psInstall, "$env:E2E_LEVAIN_REPO");
   assertStringIncludes(psInstall, "Invoke-WebRequest -Uri $env:E2E_INSTALL_URL -OutFile $tmpScript");
+
+  const compiledCmd = resolveLocalLevainCommand("C:\\levain", "compile");
+  assertEquals(compiledCmd.prefixArgs, []);
+  assertStringIncludes(compiledCmd.cmd, "levain.exe");
+  const bundledCmd = resolveLocalLevainCommand("C:\\levain", "bundle");
+  assertStringIncludes(bundledCmd.cmd, "deno.exe");
+  assertEquals(bundledCmd.prefixArgs.slice(0, 4), ["run", "--no-check", "--cached-only", "--allow-all"]);
+  assertStringIncludes(bundledCmd.prefixArgs[4], "levain.bundle.js");
 
   const fromSourceScript = buildRemoteE2eCmdScript({
     remoteDir: "levain-e2e-123",
@@ -185,8 +204,18 @@ Deno.test("run-windows-e2e - script and cleanup builders", () => {
   assertStringIncludes(fromSourceScript, '--addRepo "https://example.org/pkgs.git?ref=main"');
   assertStringIncludes(fromSourceScript, "install git maven");
   assertStringIncludes(fromSourceScript, 'bin\\deno.exe run --allow-all "testing\\e2e\\verify-e2e.ts"');
+  assertStringIncludes(fromSourceScript, "--expected-mode compile");
   assertStringIncludes(fromSourceScript, "--skip-concurrency");
   assertStringIncludes(fromSourceScript, 'bin\\deno.exe run --allow-all "..\\levain-e2e-123-custom-verify.ts"');
+
+  const fromSourceBundleScript = buildRemoteE2eCmdScript({
+    remoteDir: "levain-e2e-789",
+    remoteArchive: "levain-e2e-789.tar.gz",
+    remoteVerifyScript: "levain-e2e-789-verify.ts",
+    opts: parseE2eArgs(["--from-source", "--build-mode", "bundle", "--packages", "git"]),
+  });
+  assertStringIncludes(fromSourceBundleScript, "call scripts\\levain-build.cmd --bundle target");
+  assertStringIncludes(fromSourceBundleScript, "--expected-mode bundle");
 
   const releaseScript = buildRemoteE2eCmdScript({
     remoteDir: "levain-e2e-456",
@@ -204,12 +233,23 @@ Deno.test("run-windows-e2e - script and cleanup builders", () => {
     ]),
   });
   assertStringIncludes(releaseScript, 'set "E2E_LEVAIN_VERSION=1.1.0"');
+  assertStringIncludes(releaseScript, 'set "E2E_LEVAIN_BUNDLE=false"');
   assertStringIncludes(releaseScript, 'set "E2E_LEVAIN_REPO=https://example.org/base.git"');
   assertStringIncludes(releaseScript, "releases/download/v1.1.0/install.ps1");
   assertStringIncludes(releaseScript, "--addRepo https://example.org/extra.git");
   assertStringIncludes(releaseScript, 'call "..\\levain-e2e-456-get-deno.cmd" "%CD%\\bin" 2.9.8');
   assertStringIncludes(releaseScript, 'bin\\deno.exe run --allow-all "..\\levain-e2e-456-verify.ts"');
+  assertStringIncludes(releaseScript, "--expected-mode compile");
   assertStringIncludes(releaseScript, "--expected-version 1.1.0");
+
+  const releaseBundleScript = buildRemoteE2eCmdScript({
+    remoteDir: "levain-e2e-999",
+    remoteVerifyScript: "levain-e2e-999-verify.ts",
+    remoteGetDenoScript: "levain-e2e-999-get-deno.cmd",
+    opts: parseE2eArgs(["--levain-version", "1.1.3", "--build-mode", "bundle", "--packages", "git"]),
+  });
+  assertStringIncludes(releaseBundleScript, 'set "E2E_LEVAIN_BUNDLE=true"');
+  assertStringIncludes(releaseBundleScript, "--expected-mode bundle");
 
   const cleanup = buildRemoteE2eCleanupCommand(["a.cmd", "b.ts"], "levain-e2e-456");
   assertStringIncludes(cleanup, 'rmdir /s /q "levain-e2e-456"');
@@ -410,6 +450,20 @@ Deno.test("run-windows-e2e - runWindowsE2e orchestration", async (t) => {
     assertStringIncludes(srcOk.calls[3][0], "levain.exe");
     assertEquals(srcOk.removed.length, 1);
 
+    // --local --from-source --build-mode bundle passes --bundle and invokes deno.exe + levain.bundle.js
+    const srcBundleOk = makeWinDeps(99);
+    const srcBundleRes = await runWindowsE2e(
+      parseE2eArgs(["--local", "--from-source", "--build-mode", "bundle"]),
+      srcBundleOk.deps,
+    );
+    assertEquals(srcBundleRes, { status: "passed", exitCode: 0 });
+    assertEquals(srcBundleOk.calls.length, 6);
+    assertEquals(srcBundleOk.calls[1].slice(0, 4), ["cmd.exe", "/c", "scripts\\levain-build.cmd", "--bundle"]);
+    assertStringIncludes(srcBundleOk.calls[2][0], "deno.exe");
+    assertStringIncludes(srcBundleOk.calls[2].join(" "), "levain.bundle.js");
+    assertStringIncludes(srcBundleOk.calls[3][0], "deno.exe");
+    assertStringIncludes(srcBundleOk.calls[5].join(" "), "--expected-mode bundle");
+
     // Failures at each step of --local --from-source
     for (const failAt of [1, 2, 3, 4, 5, 6]) {
       assertEquals(
@@ -420,6 +474,7 @@ Deno.test("run-windows-e2e - runWindowsE2e orchestration", async (t) => {
 
     // --local --levain-version with multiple repos + custom --verify + --keep-remote + env restore
     Deno.env.set("E2E_LEVAIN_VERSION", "preexisting");
+    Deno.env.set("E2E_LEVAIN_BUNDLE", "preexisting-bundle");
     try {
       const relOk = makeWinDeps(99);
       const relRes = await runWindowsE2e(
@@ -427,6 +482,8 @@ Deno.test("run-windows-e2e - runWindowsE2e orchestration", async (t) => {
           "--local",
           "--levain-version",
           "1.1.0",
+          "--build-mode",
+          "bundle",
           "--repo",
           "https://example.org/a.git",
           "--repo",
@@ -439,11 +496,15 @@ Deno.test("run-windows-e2e - runWindowsE2e orchestration", async (t) => {
       );
       assertEquals(relRes, { status: "passed", exitCode: 0 });
       assertEquals(relOk.calls.length, 6);
+      assertStringIncludes(relOk.calls[1][0], "deno.exe");
+      assertStringIncludes(relOk.calls[4].join(" "), "--expected-mode bundle");
       assertEquals(relOk.removed.length, 0);
       assertEquals(Deno.env.get("E2E_LEVAIN_VERSION"), "preexisting");
+      assertEquals(Deno.env.get("E2E_LEVAIN_BUNDLE"), "preexisting-bundle");
       assertStringIncludes(relOk.captured.logs.join("\n"), "Keeping local E2E directory");
     } finally {
       Deno.env.delete("E2E_LEVAIN_VERSION");
+      Deno.env.delete("E2E_LEVAIN_BUNDLE");
     }
 
     // Failures in --local --levain-version (install.ps1, extra repo list, custom verify)

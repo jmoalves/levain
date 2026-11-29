@@ -107,6 +107,7 @@ Deno.test("verify-e2e - parseVerifyArgs and selectActivationPlan", () => {
   assertEquals(defaults.levainHome, path.resolve("/custom/home"));
   assertEquals(defaults.packages, []);
   assertEquals(defaults.expectedVersion, undefined);
+  assertEquals(defaults.expectedMode, undefined);
   assertEquals(defaults.skipConcurrency, false);
 
   const parsed = parseVerifyArgs([
@@ -117,21 +118,27 @@ Deno.test("verify-e2e - parseVerifyArgs and selectActivationPlan", () => {
     "--packages=maven",
     "--expected-version",
     "1.1.0",
+    "--expected-mode",
+    "bundle",
     "--skip-concurrency",
   ]);
   assertEquals(parsed.levainHome, path.resolve("/opt/levain"));
   assertEquals(parsed.packages, ["git", "jdk-21", "notepad++", "maven"]);
   assertEquals(parsed.expectedVersion, "1.1.0");
+  assertEquals(parsed.expectedMode, "bundle");
   assertEquals(parsed.skipConcurrency, true);
 
-  const eqParsed = parseVerifyArgs(["--levain-home=/tmp/lh", "--expected-version=2.0.0"]);
+  const eqParsed = parseVerifyArgs(["--levain-home=/tmp/lh", "--expected-version=2.0.0", "--expected-mode=compile"]);
   assertEquals(eqParsed.levainHome, path.resolve("/tmp/lh"));
   assertEquals(eqParsed.expectedVersion, "2.0.0");
+  assertEquals(eqParsed.expectedMode, "compile");
 
   assertThrows(() => parseVerifyArgs(["--unknown"]), Error, "Unknown option");
   assertThrows(() => parseVerifyArgs(["--levain-home"]), Error, "Missing value");
   assertThrows(() => parseVerifyArgs(["--levain-home="]), Error, "Missing value");
   assertThrows(() => parseVerifyArgs(["--expected-version", "bad"]), Error, "Invalid --expected-version");
+  assertThrows(() => parseVerifyArgs(["--expected-mode", "zip"]), Error, "Invalid --expected-mode");
+  assertThrows(() => parseVerifyArgs(["--expected-mode"]), Error, "Missing value");
   assertThrows(() => parseVerifyArgs(["--packages", "bad;pkg"]), Error, "Invalid package name");
   assertThrows(() => assertValidPackageName("a b"), Error, "Invalid package name");
 
@@ -190,7 +197,7 @@ Deno.test("verify-e2e - runVerification runs all phases, cleans lock safely, and
   assert(full.removed.some((p) => p.endsWith("levain.lock")), "lock file with matching token must be removed");
   assert(full.logs.some((l) => l.includes("ALL E2E VERIFICATIONS PASSED")));
 
-  // 2. Bundled release layout (official deno.exe + levain.bundle.js, no levain.exe)
+  // 2. Bundled release layout (official deno.exe + levain.bundle.js, no levain.exe) + --expected-mode enforcement
   const bundled = makeMockDeps({
     pathExists: (p, kind) => {
       if (p.endsWith("levain.exe")) return false;
@@ -198,12 +205,60 @@ Deno.test("verify-e2e - runVerification runs all phases, cleans lock safely, and
     },
   });
   await runVerification(
-    parseVerifyArgs(["--levain-home", "/fake/home", "--expected-version", "1.1.0", "--skip-concurrency"]),
+    parseVerifyArgs([
+      "--levain-home",
+      "/fake/home",
+      "--expected-version",
+      "1.1.0",
+      "--expected-mode",
+      "bundle",
+      "--skip-concurrency",
+    ]),
     bundled.deps,
   );
   assert(
     bundled.runCalls.some((c) => c.cmd.endsWith("deno.exe") && c.args.some((a) => a.endsWith("levain.bundle.js"))),
     "bundled layout must invoke deno.exe with levain.bundle.js",
+  );
+  await assertRejects(
+    () =>
+      runVerification(
+        parseVerifyArgs(["--levain-home", "/fake/home", "--expected-mode", "compile", "--skip-concurrency"]),
+        bundled.deps,
+      ),
+    Error,
+    "runtime mode matches expected 'compile'",
+  );
+
+  // Compiled layout with --expected-mode compile passes when levain.bundle.js is absent and fails if stale bundle remains
+  const compiledClean = makeMockDeps({
+    pathExists: (p, kind) => {
+      if (p.endsWith("levain.bundle.js")) return false;
+      return kind === "file" || kind === "dir";
+    },
+  });
+  await runVerification(
+    parseVerifyArgs(["--levain-home", "/fake/home", "--expected-mode", "compile", "--skip-concurrency"]),
+    compiledClean.deps,
+  );
+  await assertRejects(
+    () =>
+      runVerification(
+        parseVerifyArgs(["--levain-home", "/fake/home", "--expected-mode", "bundle", "--skip-concurrency"]),
+        compiledClean.deps,
+      ),
+    Error,
+    "runtime mode matches expected 'bundle'",
+  );
+  const compiledWithStaleBundle = makeMockDeps();
+  await assertRejects(
+    () =>
+      runVerification(
+        parseVerifyArgs(["--levain-home", "/fake/home", "--expected-mode", "compile", "--skip-concurrency"]),
+        compiledWithStaleBundle.deps,
+      ),
+    Error,
+    "stale build/levain.bundle.js",
   );
   assertEquals(
     resolveLevainInvocation("/fake/home/levain", { pathExists: () => false }),
