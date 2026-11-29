@@ -317,3 +317,67 @@ jobs:
       - name: Run Microsoft Security DevOps
         uses: microsoft/security-devops-action@cf28f87c67770dbaa208cce3665fafc849f77507 # v1.12.1
         id: msdo-levain
+
+  e2e-compile:
+    needs: [createRelease, install-win]
+    uses: ./.github/workflows/test-e2e.yml
+    with:
+      levainVersion: ${{ needs.createRelease.outputs.levainRelease }}
+      buildMode: compile
+      denoVersion: ${{ inputs.denoVersion || '2.9.8' }}
+
+  e2e-bundle:
+    needs: [createRelease, install-win]
+    uses: ./.github/workflows/test-e2e.yml
+    with:
+      levainVersion: ${{ needs.createRelease.outputs.levainRelease }}
+      buildMode: bundle
+      denoVersion: ${{ inputs.denoVersion || '2.9.8' }}
+
+  stamp-verification:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    needs: [createRelease, install-win, e2e-compile, e2e-bundle]
+    permissions:
+      contents: write
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Get Deno
+        run: |
+          rm -rf "$DENO_ROOT_PATH" && mkdir -p "$DENO_ROOT_PATH"
+          bash "$GITHUB_WORKSPACE/githubScripts/get-deno.sh" "$DENO_ROOT_PATH" Linux "$INPUT_DENO_VERSION"
+        env:
+          DENO_ROOT_PATH: ${{ runner.temp }}/deno
+          INPUT_DENO_VERSION: ${{ inputs.denoVersion || '2.9.8' }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Stamp Verification section on GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPOSITORY: ${{ github.repository }}
+          LEVAIN_RELEASE: ${{ needs.createRelease.outputs.levainRelease }}
+          RELEASE_RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          DENO_BIN: ${{ runner.temp }}/deno/deno
+        run: |
+          set -euo pipefail
+          release_json="$(gh api "repos/${REPOSITORY}/releases/tags/v${LEVAIN_RELEASE}")"
+          release_id="$(printf '%s' "$release_json" | jq -r '.id')"
+          printf '%s' "$release_json" | jq -r '.body // ""' > "${RUNNER_TEMP}/release-body.md"
+
+          "$DENO_BIN" run --no-config --allow-read --allow-write \
+            scripts/release_verification.ts \
+            --body-file "${RUNNER_TEMP}/release-body.md" \
+            --output "${RUNNER_TEMP}/release-body-updated.md" \
+            --release-build-status passed \
+            --release-run-url "${RELEASE_RUN_URL}" \
+            --e2e-compile-status passed \
+            --e2e-bundle-status passed > /dev/null
+
+          jq -Rs '{body: .}' "${RUNNER_TEMP}/release-body-updated.md" | \
+            gh api "repos/${REPOSITORY}/releases/${release_id}" -X PATCH --input - > /dev/null
+          echo "Stamped Verification section on release v${LEVAIN_RELEASE}"

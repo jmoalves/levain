@@ -42,6 +42,11 @@ trap 'rm -f "$commitsFile"' EXIT
 
 git log "v${vStart}..v${vEnd}" --first-parent --pretty="format:%s%x1f%b%x1e" > "$commitsFile"
 
+extraArgs=()
+if [ -n "${GITHUB_SERVER_URL:-}" ] && [ -n "${GITHUB_RUN_ID:-}" ]; then
+    extraArgs+=(--release-run-url "${GITHUB_SERVER_URL}/${repoSlug}/actions/runs/${GITHUB_RUN_ID}")
+fi
+
 "${denoDir}/deno" run --no-config --allow-read \
     "${scriptPath}/../scripts/generate_changelog.ts" \
     --repo "${repoSlug}" \
@@ -49,4 +54,5 @@ git log "v${vStart}..v${vEnd}" --first-parent --pretty="format:%s%x1f%b%x1e" > "
     --to "${vEnd}" \
     --deno-version "${denoVer}" \
     --inventory "${levainDir}/extra-bin/windows/inventory.md" \
-    --commits-file "${commitsFile}"
+    --commits-file "${commitsFile}" \
+    "${extraArgs[@]}"

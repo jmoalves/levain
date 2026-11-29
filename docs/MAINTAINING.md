@@ -60,7 +60,7 @@ Key subsystems:
    - Confirm CI (`test-unit.yml`, `checkSources.yml`) is green on `master`.
 2. **Run the Release workflow:**
    - Trigger [`.github/workflows/release.yml`](../.github/workflows/release.yml) (`workflow_dispatch`, optionally passing a custom version or using the `-SNAPSHOT` version from `recipes/levain.levain.yaml`).
-   - The workflow builds `levain.exe`, bundles `extra-bin` and wrappers, computes `.sha256` checksums, pushes tag `vX.Y.Z` and branch `release/vX.Y.Z`, publishes a **Pre-release** on GitHub Releases, and opens an automatic PR bumping `recipes/levain.levain.yaml` to the next `-SNAPSHOT`.
+   - The workflow builds both `compile` (`levain.exe`) and `bundle` (`deno.exe` + `levain.bundle.js`) packages, bundles `extra-bin` and wrappers, computes `.sha256` checksums, pushes tag `vX.Y.Z` and branch `release/vX.Y.Z`, publishes a **Pre-release** on GitHub Releases, opens an automatic PR bumping `recipes/levain.levain.yaml` to the next `-SNAPSHOT`, runs `install-win` + MSDO + full Windows E2E (`compile` & `bundle`), and automatically stamps the **`## Verification`** evidence table onto the GitHub Release notes when all checks pass.
 3. **Merge the version-bump PR** created by `release.yml` once CI passes.
 4. **Validate the Pre-release before promoting to `Latest`:**
    - Follow the complete step-by-step checklist in [`docs/RELEASE_VALIDATION.md`](RELEASE_VALIDATION.md).

@@ -1,19 +1,19 @@
 import { assert, assertEquals } from "@std/assert";
+import * as path from "@std/path";
 
 import TestHelper from "./test_helper.ts";
 import { RegExpOptions } from "./test_helper.ts";
-import { assertPathEndsWith } from "./more_asserts.ts";
 
 Deno.test("TestHelper.getTestDataPath should return testdata path", () => {
   const testdataPath = TestHelper.getTestDataPath();
 
-  assertPathEndsWith(testdataPath, "/levain/testdata");
+  assertEquals(path.resolve(testdataPath), path.resolve("testdata"));
 });
 
 Deno.test("TestHelper.getTestDataPath should return testdata with aditionalPath", () => {
   const testdataPath = TestHelper.getTestDataPath("any-folder/any-file.txt");
 
-  assertPathEndsWith(testdataPath, "/levain/testdata/any-folder/any-file.txt");
+  assertEquals(path.resolve(testdataPath), path.resolve("testdata", "any-folder", "any-file.txt"));
 });
 
 Deno.test("TestHelper.pathRegExp", () => {
