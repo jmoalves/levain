@@ -150,20 +150,18 @@ jobs:
 
           $levainHeadless = "true"
           $levainBundle = if ($buildMode -eq "bundle") { "true" } else { "false" }
-          if ($levainVersion) {
-            $scriptUrl = "https://github.com/$($env:REPOSITORY)/releases/download/v${levainVersion}/install.ps1"
-            Write-Output "=== install.ps1 from $scriptUrl"
-            $tmpInstall = Join-Path $env:TEMP "levain-e2e-install.ps1"
-            try {
-              Invoke-WebRequest -Uri $scriptUrl -OutFile $tmpInstall -UseBasicParsing
-              & $tmpInstall
-            } finally {
-              Remove-Item -LiteralPath $tmpInstall -Force -ErrorAction SilentlyContinue
-            }
+          $scriptUrl = if ($levainVersion) {
+            "https://github.com/$($env:REPOSITORY)/releases/download/v${levainVersion}/install.ps1"
           } else {
-            $localInstall = Join-Path $env:GITHUB_WORKSPACE "install\install.ps1"
-            Write-Output "=== install.ps1 from local checkout $localInstall"
-            & $localInstall
+            "https://github.com/$($env:REPOSITORY)/releases/latest/download/install.ps1"
+          }
+          Write-Output "=== install.ps1 from $scriptUrl"
+          $tmpInstall = Join-Path $env:TEMP "levain-e2e-install-$(New-Guid).ps1"
+          try {
+            Invoke-WebRequest -Uri $scriptUrl -OutFile $tmpInstall -UseBasicParsing
+            & $tmpInstall
+          } finally {
+            Remove-Item -LiteralPath $tmpInstall -Force -ErrorAction SilentlyContinue
           }
 
           # Workaround - ADD Levain to GitHub PATH
