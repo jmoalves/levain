@@ -306,3 +306,70 @@ jobs:
           if ($LASTEXITCODE -ne 0) {
             throw "verify-e2e.ts failed with exit code $LASTEXITCODE"
           }
+
+      - name: Run local CLI benchmark snapshot
+        shell: pwsh
+        working-directory: ${{ runner.temp }}
+        env:
+          INPUT_LEVAIN_VERSION: ${{ inputs.levainVersion }}
+          INPUT_BUILD_MODE: ${{ inputs.buildMode || 'compile' }}
+          RELEASE_TAG_NAME: ${{ github.event.release.tag_name }}
+          BUILD_FROM_REF: ${{ inputs.buildFromRef }}
+          REPOSITORY: ${{ github.repository }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $ErrorActionPreference = "Stop"
+          $buildMode = if ($env:INPUT_BUILD_MODE) { $env:INPUT_BUILD_MODE.Trim() } else { "compile" }
+          if ($buildMode -ne "compile" -and $buildMode -ne "bundle") {
+            throw "Invalid buildMode: $buildMode"
+          }
+
+          $denoExe = Join-Path $env:GITHUB_WORKSPACE "bin\deno.exe"
+          $benchScript = Join-Path $env:GITHUB_WORKSPACE "testing\benchmark\run-benchmark.ts"
+          $outJson = Join-Path $env:RUNNER_TEMP "benchmark-$buildMode.json"
+          $outMd = Join-Path $env:RUNNER_TEMP "benchmark-$buildMode.md"
+
+          $benchArgs = @(
+            "run", "--no-config", "--allow-all", $benchScript,
+            "--levain-home", "$HOME\levain",
+            "--build-mode", $buildMode,
+            "--runner", "windows-latest",
+            "--iterations", "5",
+            "--warmup", "1",
+            "--output-json", $outJson,
+            "--output-md", $outMd
+          )
+
+          $expectedVer = if ($env:INPUT_LEVAIN_VERSION) { $env:INPUT_LEVAIN_VERSION.Trim() } else { "" }
+          if (-not $expectedVer -and $env:RELEASE_TAG_NAME) {
+            $expectedVer = $env:RELEASE_TAG_NAME -replace '^v', ''
+          }
+          if ($env:BUILD_FROM_REF -ne "true" -and $expectedVer -match '^[0-9]+\.[0-9]+\.[0-9]+$') {
+            $benchArgs += @("--version", $expectedVer)
+            $zipAssetName = if ($buildMode -eq "bundle") { "levain-bundle-windows-x86_64.zip" } else { "levain-windows-x86_64.zip" }
+            try {
+              $zipBytes = gh api "repos/$($env:REPOSITORY)/releases/tags/v$expectedVer" --jq ".assets[] | select(.name == \"$zipAssetName\") | .size" 2>$null
+              if ($zipBytes -and $zipBytes.Trim() -match '^[0-9]+$') {
+                $benchArgs += @("--release-zip-bytes", $zipBytes.Trim())
+              }
+            } catch {
+              Write-Output "Note: could not query release zip size for v$expectedVer ($zipAssetName)"
+            }
+          }
+
+          & $denoExe @benchArgs
+          if ($LASTEXITCODE -ne 0) {
+            throw "run-benchmark.ts failed with exit code $LASTEXITCODE"
+          }
+
+          if (Test-Path -LiteralPath $outMd -PathType Leaf) {
+            Get-Content -LiteralPath $outMd | Add-Content -Path $env:GITHUB_STEP_SUMMARY
+          }
+
+      - name: Upload benchmark snapshot artifact
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: benchmark-${{ inputs.buildMode || 'compile' }}
+          path: ${{ runner.temp }}/benchmark-${{ inputs.buildMode || 'compile' }}.json
+          retention-days: 14
+          if-no-files-found: error

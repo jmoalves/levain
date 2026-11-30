@@ -20,11 +20,14 @@ export interface VerificationSectionInput {
   e2eBundleUrl?: string;
   clientStatus?: VerificationStatus;
   clientNote?: string;
+  perfMarkdown?: string;
 }
 
 export interface VerificationCliArgs extends VerificationSectionInput {
   bodyFile: string;
   outputFile?: string;
+  perfMdFile?: string;
+  perfOnly?: boolean;
 }
 
 const STATUS_BADGE: Record<VerificationStatus, string> = {
@@ -67,7 +70,7 @@ export function renderVerificationSection(input: VerificationSectionInput = {}):
   const clientEvidence = input.clientNote?.trim() ||
     "Manual pre-promotion validation (see `docs/RELEASE_VALIDATION.md`)";
 
-  return [
+  const rows = [
     "## Verification",
     "| Check | Status | Evidence |",
     "| :--- | :---: | :--- |",
@@ -75,10 +78,17 @@ export function renderVerificationSection(input: VerificationSectionInput = {}):
     `| E2E Windows (\`windows-latest\`) — \`compile\` (\`levain.exe\`) + Defender scan + \`levain-pkgs\` + \`activate\` (PowerShell/CMD/Git Bash) + \`InstanceLock\` | ${STATUS_BADGE[compileStatus]} | ${compileEvidence} |`,
     `| E2E Windows (\`windows-latest\`) — \`bundle\` (\`deno.exe\` + \`levain.bundle.js\`) + Defender scan + \`levain-pkgs\` + \`activate\` + \`InstanceLock\` | ${STATUS_BADGE[bundleStatus]} | ${bundleEvidence} |`,
     `| Clean Windows Client (\`pt-BR\`, Real-Time Windows Defender active) — \`compile\` & \`bundle\` | ${STATUS_BADGE[clientStatus]} | ${clientEvidence} |`,
-  ].join("\n");
+  ];
+
+  const perfBlock = input.perfMarkdown?.trim();
+  if (perfBlock) {
+    rows.push("", perfBlock);
+  }
+  return rows.join("\n");
 }
 
 const VERIFICATION_BLOCK_RE = /\n?## Verification[\s\S]*?(?=\n\*\*Full Changelog:\*\*|$)/;
+const PERF_BLOCK_RE = /\n?### Performance Snapshot[\s\S]*?(?=\n## |\n\*\*Full Changelog:\*\*|$)/;
 
 /**
  * Replaces an existing `## Verification` section or inserts one right before
@@ -88,6 +98,25 @@ export function upsertVerificationSection(body: string, verificationMarkdown: st
   const normalizedBody = body.replace(/\r\n/g, "\n");
   const stripped = normalizedBody.replace(VERIFICATION_BLOCK_RE, "").trimEnd();
   const block = verificationMarkdown.trim();
+
+  const fullChangelogIdx = stripped.lastIndexOf("\n**Full Changelog:**");
+  if (fullChangelogIdx !== -1) {
+    const before = stripped.slice(0, fullChangelogIdx).trimEnd();
+    const after = stripped.slice(fullChangelogIdx + 1);
+    return `${before}\n\n${block}\n\n${after}\n`;
+  }
+
+  return `${stripped}\n\n${block}\n`;
+}
+
+/**
+ * Replaces an existing `### Performance Snapshot` block or inserts one right
+ * before `**Full Changelog:**` (preserving any existing `## Verification` rows).
+ */
+export function upsertPerformanceSection(body: string, perfMarkdown: string): string {
+  const normalizedBody = body.replace(/\r\n/g, "\n");
+  const stripped = normalizedBody.replace(PERF_BLOCK_RE, "").trimEnd();
+  const block = perfMarkdown.trim();
 
   const fullChangelogIdx = stripped.lastIndexOf("\n**Full Changelog:**");
   if (fullChangelogIdx !== -1) {
@@ -110,6 +139,8 @@ function parseStatus(raw: string, flag: string): VerificationStatus {
 export function parseVerificationCliArgs(args: string[]): VerificationCliArgs {
   let bodyFile = "";
   let outputFile: string | undefined;
+  let perfMdFile: string | undefined;
+  let perfOnly = false;
   const input: VerificationSectionInput = {};
 
   const takeValue = (flag: string, idx: number): string => {
@@ -127,6 +158,12 @@ export function parseVerificationCliArgs(args: string[]): VerificationCliArgs {
         break;
       case "--output":
         outputFile = takeValue(arg, i++);
+        break;
+      case "--perf-md-file":
+        perfMdFile = takeValue(arg, i++);
+        break;
+      case "--perf-only":
+        perfOnly = true;
         break;
       case "--release-build-status":
         input.releaseBuildStatus = parseStatus(takeValue(arg, i++), arg);
@@ -160,14 +197,20 @@ export function parseVerificationCliArgs(args: string[]): VerificationCliArgs {
   if (!bodyFile) {
     throw new Error("Required argument: --body-file <path>");
   }
+  if (perfOnly && !perfMdFile) {
+    throw new Error("--perf-md-file is required when using --perf-only");
+  }
 
-  return { bodyFile, outputFile, ...input };
+  return { bodyFile, outputFile, perfMdFile, perfOnly, ...input };
 }
 
 export function runVerificationCli(args: string[]): string {
   const parsed = parseVerificationCliArgs(args);
   const currentBody = Deno.readTextFileSync(parsed.bodyFile);
-  const updated = upsertVerificationSection(currentBody, renderVerificationSection(parsed));
+  const perfMarkdown = parsed.perfMdFile ? Deno.readTextFileSync(parsed.perfMdFile) : undefined;
+  const updated = parsed.perfOnly
+    ? upsertPerformanceSection(currentBody, perfMarkdown!)
+    : upsertVerificationSection(currentBody, renderVerificationSection({ ...parsed, perfMarkdown }));
   if (parsed.outputFile) {
     Deno.writeTextFileSync(parsed.outputFile, updated);
   }
