@@ -80,6 +80,7 @@ levain actions copy                  # Inspect recipe actions and their usage sy
 
 - **Contributing & local setup:** [`CONTRIBUTING.md`](CONTRIBUTING.md)
 - **Architecture & release runbook (maintainers):** [`docs/MAINTAINING.md`](docs/MAINTAINING.md)
+- **CLI Performance Benchmarks (historical trend):** [Levain Benchmarks Dashboard](https://jmoalves.github.io/levain/benchmarks/)
 - **Windows testing matrix (CI, SSH, Sandbox, local):** [`testing/WINDOWS.md`](testing/WINDOWS.md)
 - **AI assistant & repository engineering guidelines:** [`AGENTS.md`](AGENTS.md)
 - **Stabilization roadmap:** [`ROADMAP.md`](ROADMAP.md)

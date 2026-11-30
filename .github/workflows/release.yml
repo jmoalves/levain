@@ -336,7 +336,7 @@ jobs:
 
   stamp-verification:
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 10
     needs: [createRelease, install-win, e2e-compile, e2e-bundle]
     permissions:
       contents: write
@@ -356,6 +356,80 @@ jobs:
           INPUT_DENO_VERSION: ${{ inputs.denoVersion || '2.9.8' }}
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
+      - name: Download E2E benchmark snapshots
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        continue-on-error: true
+        with:
+          pattern: benchmark-*
+          path: ${{ runner.temp }}/benchmarks
+          merge-multiple: true
+
+      - name: Update gh-pages benchmark history and build Performance Snapshot
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPOSITORY: ${{ github.repository }}
+          REPO_OWNER: ${{ github.repository_owner }}
+          REPO_NAME: ${{ github.event.repository.name }}
+          LEVAIN_RELEASE: ${{ needs.createRelease.outputs.levainRelease }}
+          DENO_BIN: ${{ runner.temp }}/deno/deno
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          snap_files=("${RUNNER_TEMP}"/benchmarks/*.json)
+          shopt -u nullglob
+          if [ "${#snap_files[@]}" -eq 0 ]; then
+            echo "No benchmark snapshot artifacts found; skipping performance snapshot."
+            exit 0
+          fi
+
+          PAGES_DIR="${RUNNER_TEMP}/gh-pages"
+          rm -rf "$PAGES_DIR"
+          auth_header="$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w 0)"
+
+          if git -c "http.https://github.com/.extraheader=AUTHORIZATION: basic ${auth_header}" \
+            ls-remote --exit-code --heads "https://github.com/${REPOSITORY}.git" gh-pages >/dev/null 2>&1; then
+            git -c "http.https://github.com/.extraheader=AUTHORIZATION: basic ${auth_header}" \
+              clone --depth 1 --branch gh-pages --single-branch "https://github.com/${REPOSITORY}.git" "$PAGES_DIR"
+          else
+            mkdir -p "$PAGES_DIR"
+            git -C "$PAGES_DIR" init -b gh-pages
+            git -C "$PAGES_DIR" remote add origin "https://github.com/${REPOSITORY}.git"
+          fi
+
+          mkdir -p "${PAGES_DIR}/benchmarks"
+          touch "${PAGES_DIR}/.nojekyll"
+
+          DASHBOARD_URL="https://${REPO_OWNER}.github.io/${REPO_NAME}/benchmarks/"
+          REPO_URL="https://github.com/${REPOSITORY}"
+
+          add_args=()
+          for snap in "${snap_files[@]}"; do
+            add_args+=(--add "$snap")
+          done
+
+          "$DENO_BIN" run --no-config --allow-read --allow-write \
+            testing/benchmark/report.ts \
+            --history "${PAGES_DIR}/benchmarks/history.json" \
+            "${add_args[@]}" \
+            --write-history "${PAGES_DIR}/benchmarks/history.json" \
+            --write-html "${PAGES_DIR}/benchmarks/index.html" \
+            --write-redirect-html "${PAGES_DIR}/index.html" \
+            --target-version "${LEVAIN_RELEASE}" \
+            --runner "windows-latest" \
+            --dashboard-url "$DASHBOARD_URL" \
+            --repo-url "$REPO_URL" \
+            --write-release-md "${RUNNER_TEMP}/release-perf.md"
+
+          git -C "$PAGES_DIR" config user.name "github-actions[bot]"
+          git -C "$PAGES_DIR" config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git -C "$PAGES_DIR" add .nojekyll index.html benchmarks/history.json benchmarks/index.html
+          if ! git -C "$PAGES_DIR" diff --cached --quiet; then
+            git -C "$PAGES_DIR" commit -m "chore(benchmarks): record v${LEVAIN_RELEASE} benchmark results"
+            git -C "$PAGES_DIR" -c "http.https://github.com/.extraheader=AUTHORIZATION: basic ${auth_header}" \
+              push origin HEAD:gh-pages
+            echo "Published v${LEVAIN_RELEASE} benchmark results to gh-pages"
+          fi
+
       - name: Stamp Verification section on GitHub Release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -369,6 +443,11 @@ jobs:
           release_id="$(printf '%s' "$release_json" | jq -r '.id')"
           printf '%s' "$release_json" | jq -r '.body // ""' > "${RUNNER_TEMP}/release-body.md"
 
+          perf_args=()
+          if [ -s "${RUNNER_TEMP}/release-perf.md" ]; then
+            perf_args=(--perf-md-file "${RUNNER_TEMP}/release-perf.md")
+          fi
+
           "$DENO_BIN" run --no-config --allow-read --allow-write \
             scripts/release_verification.ts \
             --body-file "${RUNNER_TEMP}/release-body.md" \
@@ -376,7 +455,8 @@ jobs:
             --release-build-status passed \
             --release-run-url "${RELEASE_RUN_URL}" \
             --e2e-compile-status passed \
-            --e2e-bundle-status passed > /dev/null
+            --e2e-bundle-status passed \
+            "${perf_args[@]}" > /dev/null
 
           jq -Rs '{body: .}' "${RUNNER_TEMP}/release-body-updated.md" | \
             gh api "repos/${REPOSITORY}/releases/${release_id}" -X PATCH --input - > /dev/null

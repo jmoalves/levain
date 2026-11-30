@@ -3,6 +3,7 @@ import {
   parseVerificationCliArgs,
   renderVerificationSection,
   runVerificationCli,
+  upsertPerformanceSection,
   upsertVerificationSection,
 } from "./release_verification.ts";
 
@@ -96,6 +97,39 @@ Deno.test("parseVerificationCliArgs and runVerificationCli handle all flags, out
     // Without --output returns updated string without writing a separate file
     const direct = runVerificationCli(["--body-file", inFile, "--release-build-status", "pending"]);
     assertStringIncludes(direct, "## Verification");
+
+    // --perf-md-file embeds Performance Snapshot alongside Verification table
+    const perfFile = `${tmpDir}/perf.md`;
+    await Deno.writeTextFile(perfFile, "### Performance Snapshot (`windows-latest`)\n\n| Benchmark | Median |\n| :--- | :---: |\n| Startup | **120 ms** |\n");
+    const withPerf = runVerificationCli([
+      "--body-file",
+      inFile,
+      "--release-build-status",
+      "passed",
+      "--perf-md-file",
+      perfFile,
+    ]);
+    assertStringIncludes(withPerf, "## Verification");
+    assertStringIncludes(withPerf, "### Performance Snapshot (`windows-latest`)");
+    assertStringIncludes(withPerf, "**Full Changelog:**");
+
+    // --perf-only preserves existing Verification rows and updates Performance Snapshot idempotently
+    await Deno.writeTextFile(inFile, withPerf.replace("Awaiting client smoke", "Custom client note"));
+    await Deno.writeTextFile(perfFile, "### Performance Snapshot (`windows-latest`)\n\n| Benchmark | Median |\n| :--- | :---: |\n| Startup | **95 ms** |\n");
+    const perfOnlyUpdated = runVerificationCli(["--body-file", inFile, "--perf-md-file", perfFile, "--perf-only"]);
+    assertEquals(perfOnlyUpdated.match(/### Performance Snapshot/g)?.length, 1);
+    assertStringIncludes(perfOnlyUpdated, "**95 ms**");
+    assertStringIncludes(perfOnlyUpdated, "## Verification");
+
+    // upsertPerformanceSection also appends cleanly when Full Changelog is absent
+    const appended = upsertPerformanceSection("## Notes\r\nHello\r\n", "### Performance Snapshot (`windows-latest`)\nData");
+    assertStringIncludes(appended, "## Notes\nHello\n\n### Performance Snapshot (`windows-latest`)\nData\n");
+
+    assertThrows(
+      () => parseVerificationCliArgs(["--body-file", inFile, "--perf-only"]),
+      Error,
+      "--perf-md-file is required",
+    );
   } finally {
     await Deno.remove(tmpDir, { recursive: true });
   }
