@@ -9,6 +9,7 @@ import {
   renderReleasePerformanceMarkdown,
   runReportCli,
   selectBaselineEntry,
+  sortHistoryEntriesDesc,
   upsertHistoryEntry,
 } from "./report.ts";
 import { BENCHMARK_SUITE_ID } from "./suite.ts";
@@ -83,6 +84,15 @@ Deno.test("upsertHistoryEntry deduplicates per suite, sorts cleanly, and never m
     "levain-bench-1.0:1.1.4:compile:windows-latest",
     "levain-bench-2.0:1.1.4:compile:windows-latest",
   ]);
+  // Descending order puts newest releases first while keeping compile before bundle within the same version
+  assertEquals(sortHistoryEntriesDesc(history.entries).map((e) => `${e.suite}:${e.version}:${e.buildMode}:${e.runner}`), [
+    "levain-bench-1.0:1.1.4:compile:windows-11-client",
+    "levain-bench-1.0:1.1.4:compile:windows-latest",
+    "levain-bench-1.0:1.1.3:compile:windows-latest",
+    "levain-bench-1.0:1.1.3:bundle:windows-latest",
+    "levain-bench-1.0:0.93.1:compile:windows-latest",
+    "levain-bench-2.0:1.1.4:compile:windows-latest",
+  ]);
   assertEquals(findEntry(history, "v1.1.3", "compile", "levain-bench-1.0")?.metrics[1].medianMs, 130);
 
   // Baseline selection stays strictly within the same suite
@@ -120,9 +130,11 @@ Deno.test("renderReleasePerformanceMarkdown includes suite ID, ignores mismatche
 
   assertStringIncludes(md, "### Performance Snapshot (`windows-latest` · `levain-bench-1.0`)");
   assertStringIncludes(md, "`v0.93.1` (`compile`)");
-  assertStringIncludes(md, "`v1.1.3` (`compile`)");
-  assertStringIncludes(md, "`v1.1.3` (`bundle`)");
+  assertStringIncludes(md, "`v1.1.3` (`compile`, default)");
+  assertStringIncludes(md, "`v1.1.3` (`bundle`, fallback)");
   assertStringIncludes(md, "37.4× faster");
+  assertStringIncludes(md, "| N/A |");
+  assertStringIncludes(md, "| New in v1 |");
   assertStringIncludes(md, "Runtime binary size");
   assertStringIncludes(md, "Release `.zip` size");
 
@@ -136,7 +148,7 @@ Deno.test("renderReleasePerformanceMarkdown includes suite ID, ignores mismatche
 
   // Bundle-only rendering (without compile snapshot)
   const mdBundleOnly = renderReleasePerformanceMarkdown({ bundle: v1Bundle });
-  assertStringIncludes(mdBundleOnly, "`v1.1.3` (`bundle`)");
+  assertStringIncludes(mdBundleOnly, "`v1.1.3` (`bundle`, fallback)");
 
   assertThrows(() => renderReleasePerformanceMarkdown({}), Error, "At least one benchmark snapshot");
 });
@@ -196,9 +208,14 @@ Deno.test("renderDashboardHtml, renderRedirectHtml, escapeHtml, and runReportCli
     assertStringIncludes(html, "Levain CLI Benchmarks");
     assertStringIncludes(html, BENCHMARK_SUITE_ID);
     assertStringIncludes(html, 'id="suite-select"');
-    assertStringIncludes(html, "v0.93.1");
-    assertStringIncludes(html, "v1.1.3");
+    assertStringIncludes(html, 'id="range-toggle"');
+    assertStringIncludes(html, 'scope="col"');
+    assertStringIncludes(html, "badge-latest");
     assertStringIncludes(html, "37.4× faster");
+    // Release History table must list v1.1.3 ABOVE v0.93.1 (newest first)
+    const tbody = html.slice(html.indexOf('<tbody id="history-tbody">'), html.indexOf("</tbody>"));
+    assertEquals(tbody.indexOf("v1.1.3") < tbody.indexOf("v0.93.1"), true);
+    assertEquals(tbody.indexOf("badge-compile") < tbody.indexOf("badge-bundle"), true);
 
     const xssHistory = upsertHistoryEntry(createEmptyHistory(), {
       ...makeSnapshot("1.1.3", "compile", 130),

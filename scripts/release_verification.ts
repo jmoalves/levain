@@ -74,7 +74,7 @@ export function renderVerificationSection(input: VerificationSectionInput = {}):
     "## Verification",
     "| Check | Status | Evidence |",
     "| :--- | :---: | :--- |",
-    `| Release build, SHA-256 checksums, \`install-win\` (\`bundle\` -> \`compile\`) & MSDO | ${STATUS_BADGE[releaseStatus]} | ${releaseEvidence} |`,
+    `| Release build, SHA-256 checksums, \`install-win\` (\`bundle\` -> \`compile\`) & Microsoft Security DevOps | ${STATUS_BADGE[releaseStatus]} | ${releaseEvidence} |`,
     `| E2E Windows (\`windows-latest\`) — \`compile\` (\`levain.exe\`) + Defender scan + \`levain-pkgs\` + \`activate\` (PowerShell/CMD/Git Bash) + \`InstanceLock\` | ${STATUS_BADGE[compileStatus]} | ${compileEvidence} |`,
     `| E2E Windows (\`windows-latest\`) — \`bundle\` (\`deno.exe\` + \`levain.bundle.js\`) + Defender scan + \`levain-pkgs\` + \`activate\` + \`InstanceLock\` | ${STATUS_BADGE[bundleStatus]} | ${bundleEvidence} |`,
     `| Clean Windows Client (\`pt-BR\`, Real-Time Windows Defender active) — \`compile\` & \`bundle\` | ${STATUS_BADGE[clientStatus]} | ${clientEvidence} |`,
@@ -87,18 +87,22 @@ export function renderVerificationSection(input: VerificationSectionInput = {}):
   return rows.join("\n");
 }
 
-const VERIFICATION_BLOCK_RE = /\n?## Verification[\s\S]*?(?=\n\*\*Full Changelog:\*\*|$)/;
-const PERF_BLOCK_RE = /\n?### Performance Snapshot[\s\S]*?(?=\n## |\n\*\*Full Changelog:\*\*|$)/;
+const VERIFICATION_BLOCK_RE = /\n?## Verification[\s\S]*?(?=\n## |\n\*\*Full Changelog:\*\*|$)/;
+const PERF_BLOCK_RE = /\n?#{2,3} Performance Snapshot[\s\S]*?(?=\n## |\n\*\*Full Changelog:\*\*|$)/;
 
 /**
  * Replaces an existing `## Verification` section or inserts one right before
- * `**Full Changelog:**` (or at the end of the release body if absent).
+ * `**Full Changelog:**` (or at the end of the release body if absent), without
+ * removing unrelated `## ...` sections placed after `## Verification`.
  */
 export function upsertVerificationSection(body: string, verificationMarkdown: string): string {
   const normalizedBody = body.replace(/\r\n/g, "\n");
-  const stripped = normalizedBody.replace(VERIFICATION_BLOCK_RE, "").trimEnd();
   const block = verificationMarkdown.trim();
+  if (VERIFICATION_BLOCK_RE.test(normalizedBody)) {
+    return `${normalizedBody.replace(VERIFICATION_BLOCK_RE, `\n\n${block}`).trim()}\n`;
+  }
 
+  const stripped = normalizedBody.trimEnd();
   const fullChangelogIdx = stripped.lastIndexOf("\n**Full Changelog:**");
   if (fullChangelogIdx !== -1) {
     const before = stripped.slice(0, fullChangelogIdx).trimEnd();
@@ -110,13 +114,18 @@ export function upsertVerificationSection(body: string, verificationMarkdown: st
 }
 
 /**
- * Replaces an existing `### Performance Snapshot` block or inserts one right
- * before `**Full Changelog:**` (preserving any existing `## Verification` rows).
+ * Replaces an existing `### Performance Snapshot` (or `## Performance Snapshot`)
+ * block or inserts one right before `**Full Changelog:**` (preserving any
+ * existing `## Verification` rows). Promotes to H2 when `## Verification` is absent.
  */
 export function upsertPerformanceSection(body: string, perfMarkdown: string): string {
   const normalizedBody = body.replace(/\r\n/g, "\n");
   const stripped = normalizedBody.replace(PERF_BLOCK_RE, "").trimEnd();
-  const block = perfMarkdown.trim();
+  const hasVerification = /^## Verification\b/m.test(stripped);
+  let block = perfMarkdown.trim();
+  if (!hasVerification && block.startsWith("### Performance Snapshot")) {
+    block = block.replace(/^### Performance Snapshot/, "## Performance Snapshot");
+  }
 
   const fullChangelogIdx = stripped.lastIndexOf("\n**Full Changelog:**");
   if (fullChangelogIdx !== -1) {

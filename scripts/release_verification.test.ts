@@ -48,6 +48,13 @@ Deno.test("upsertVerificationSection inserts before Full Changelog, replaces ide
 
   const noChangelog = upsertVerificationSection("## Notes\r\nHello\r\n", passedSection);
   assertStringIncludes(noChangelog, "## Notes\nHello\n\n## Verification");
+
+  // Preserves unrelated H2 sections placed after ## Verification
+  const withUpgradeNotes = "## Changes\n- feat: x\n\n## Verification\nold table\n\n## Upgrade Notes\nImportant note\n\n**Full Changelog:** https://example.org\n";
+  const preserved = upsertVerificationSection(withUpgradeNotes, passedSection);
+  assertStringIncludes(preserved, "## Upgrade Notes\nImportant note");
+  assertStringIncludes(preserved, "Release workflow #999");
+  assertEquals(preserved.indexOf("## Verification") < preserved.indexOf("## Upgrade Notes"), true);
 });
 
 Deno.test("parseVerificationCliArgs and runVerificationCli handle all flags, output files, and validation errors", async () => {
@@ -121,9 +128,9 @@ Deno.test("parseVerificationCliArgs and runVerificationCli handle all flags, out
     assertStringIncludes(perfOnlyUpdated, "**95 ms**");
     assertStringIncludes(perfOnlyUpdated, "## Verification");
 
-    // upsertPerformanceSection also appends cleanly when Full Changelog is absent
+    // upsertPerformanceSection promotes to H2 when ## Verification is absent (e.g. legacy v0.93.1)
     const appended = upsertPerformanceSection("## Notes\r\nHello\r\n", "### Performance Snapshot (`windows-latest`)\nData");
-    assertStringIncludes(appended, "## Notes\nHello\n\n### Performance Snapshot (`windows-latest`)\nData\n");
+    assertStringIncludes(appended, "## Notes\nHello\n\n## Performance Snapshot (`windows-latest`)\nData\n");
 
     assertThrows(
       () => parseVerificationCliArgs(["--body-file", inFile, "--perf-only"]),
