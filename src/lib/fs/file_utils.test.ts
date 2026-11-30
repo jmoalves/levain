@@ -105,10 +105,10 @@ if (!OsUtils.isWindows()) {
   });
 } 
 if (OsUtils.isWindows()) {
-  const runIcacls = (args: string[]): void => {
-    const out = new Deno.Command("icacls", { args, stdout: "piped", stderr: "piped" }).outputSync();
+  const runWindowsTool = (cmd: string, args: string[]): void => {
+    const out = new Deno.Command(cmd, { args, stdout: "piped", stderr: "piped" }).outputSync();
     if (!out.success) {
-      throw new Error(`icacls ${args.join(" ")} failed: ${new TextDecoder().decode(out.stderr)}`);
+      throw new Error(`${cmd} ${args.join(" ")} failed: ${new TextDecoder().decode(out.stderr)}`);
     }
   };
 
@@ -118,29 +118,86 @@ if (OsUtils.isWindows()) {
     Deno.mkdirSync(lockedChild, { recursive: true });
     const username = Deno.env.get("USERNAME") ?? Deno.env.get("USER") ?? "Everyone";
     try {
-      runIcacls([lockedDir, "/inheritance:r", "/deny", `${username}:(OI)(CI)F`]);
+      runWindowsTool("icacls", [lockedDir, "/inheritance:r", "/deny", `${username}:(OI)(CI)F`]);
       fn(lockedDir, lockedChild);
     } finally {
       try {
-        runIcacls([lockedDir, "/remove:d", username]);
-        runIcacls([lockedDir, "/grant", `${username}:(OI)(CI)F`]);
-        runIcacls([lockedDir, "/reset", "/T"]);
+        runWindowsTool("icacls", [lockedDir, "/remove:d", username]);
+        runWindowsTool("icacls", [lockedDir, "/grant", `${username}:(OI)(CI)F`]);
+        runWindowsTool("icacls", [lockedDir, "/reset", "/T"]);
       } finally {
         Deno.removeSync(lockedDir, { recursive: true });
       }
     }
   };
 
-  Deno.test("FileUtils - should detect read only folder on windows", () => {
+  // Elevated tokens with SeBackupPrivilege / SeRestorePrivilege already enabled
+  // (e.g. Win32-OpenSSH Administrator sessions) let Deno's FILE_FLAG_BACKUP_SEMANTICS
+  // handles bypass NTFS DENY ACLs, much like root bypasses chmod 000 on POSIX.
+  const windowsTokenBypassesNtfsAcl = (): boolean => {
+    let bypassed = false;
     withDeniedWindowsDir((lockedDir) => {
-      const canWrite = FileUtils.canCreateTempFileInDir(lockedDir);
-      assertEquals(canWrite, false);
+      const cmdProbe = new Deno.Command("cmd", {
+        args: ["/c", `type nul > "${path.join(lockedDir, "acl-probe.txt")}"`],
+        windowsRawArguments: true,
+        stdout: "piped",
+        stderr: "piped",
+      }).outputSync();
+      // Only treat as a backup/restore privilege bypass if standard Win32 I/O was
+      // actually blocked by the ACL while Deno's own I/O still succeeded.
+      if (!cmdProbe.success) {
+        try {
+          const probeFile = Deno.makeTempFileSync({ dir: lockedDir });
+          Deno.removeSync(probeFile);
+          bypassed = true;
+        } catch {
+          bypassed = false;
+        }
+      }
     });
+    return bypassed;
+  };
+
+  const ntfsAclBypassed = windowsTokenBypassesNtfsAcl();
+
+  Deno.test("FileUtils - should detect read only folder attribute on windows", () => {
+    const tempDir = TestHelper.getNewTempDir();
+    try {
+      runWindowsTool("attrib", ["+R", tempDir]);
+      verifyFileReadWrite(tempDir, true, false);
+    } finally {
+      runWindowsTool("attrib", ["-R", tempDir]);
+      Deno.removeSync(tempDir, { recursive: true });
+    }
   });
-  Deno.test("FileUtils - should detect a folder without permissions", () => {
-    withDeniedWindowsDir((_lockedDir, lockedChild) => {
-      verifyFileReadWrite(lockedChild, false, false);
-    });
+  Deno.test("FileUtils - should detect read only file attribute on windows", () => {
+    const tempFile = TestHelper.getNewTempFile();
+    try {
+      runWindowsTool("attrib", ["+R", tempFile]);
+      verifyFileReadWrite(tempFile, true, false);
+    } finally {
+      runWindowsTool("attrib", ["-R", tempFile]);
+      Deno.removeSync(tempFile);
+    }
+  });
+  Deno.test({
+    name: "FileUtils - should detect read only folder on windows",
+    ignore: ntfsAclBypassed,
+    fn: () => {
+      withDeniedWindowsDir((lockedDir) => {
+        const canWrite = FileUtils.canCreateTempFileInDir(lockedDir);
+        assertEquals(canWrite, false);
+      });
+    },
+  });
+  Deno.test({
+    name: "FileUtils - should detect a folder without permissions",
+    ignore: ntfsAclBypassed,
+    fn: () => {
+      withDeniedWindowsDir((_lockedDir, lockedChild) => {
+        verifyFileReadWrite(lockedChild, false, false);
+      });
+    },
   });
 }
 Deno.test("FileUtils - should not read or write a folder that does not exist", () => {
@@ -197,6 +254,14 @@ Deno.test("FileUtils - canCreateTempFileInDir should not be able to write in a d
   const canWrite = FileUtils.canCreateTempFileInDir(TestHelper.folderThatDoesNotExist);
 
   assertEquals(canWrite, false);
+});
+Deno.test("FileUtils - canCreateTempFileInDir should not be able to write when path is a file", () => {
+  const tempFile = TestHelper.getNewTempFile();
+  try {
+    assertEquals(FileUtils.canCreateTempFileInDir(tempFile), false);
+  } finally {
+    Deno.removeSync(tempFile);
+  }
 });
 Deno.test("FileUtils - getSize should get file size", () => {
   const filePath = TestHelper.getTestDataPath("file_utils/file.txt");
