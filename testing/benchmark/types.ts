@@ -136,3 +136,29 @@ export function formatSpeedup(baselineMs: number | null | undefined, currentMs: 
   }
   return "~same";
 }
+
+export function formatBytesDelta(
+  baselineBytes: number | null | undefined,
+  currentBytes: number | null | undefined,
+): string {
+  if (
+    baselineBytes === null || baselineBytes === undefined ||
+    currentBytes === null || currentBytes === undefined ||
+    !Number.isFinite(baselineBytes) || !Number.isFinite(currentBytes) ||
+    baselineBytes <= 0 || currentBytes < 0
+  ) {
+    return "—";
+  }
+  const diff = currentBytes - baselineBytes;
+  const pct = (diff / baselineBytes) * 100;
+  if (Math.abs(pct) < 1) {
+    return "~same";
+  }
+  const sign = diff >= 0 ? "+" : "-";
+  return `${sign}${formatBytes(Math.abs(diff))} (${sign}${Math.round(Math.abs(pct))}%)`;
+}
+
+export function formatUtcTimestamp(iso: string): string {
+  const match = iso.trim().match(/^(\d{4}-\d{2}-\d{2})T(\d{2}:\d{2})/);
+  return match ? `${match[1]} ${match[2]} UTC` : iso;
+}

@@ -26,8 +26,10 @@ import {
   compareSemver,
   computeStats,
   formatBytes,
+  formatBytesDelta,
   formatDurationMs,
   formatSpeedup,
+  formatUtcTimestamp,
   isV1OrNewer,
   parseSemver,
 } from "./types.ts";
@@ -112,6 +114,14 @@ Deno.test("benchmark types helpers handle semver, stats, duration, bytes, and sp
   assertEquals(formatSpeedup(4860, 130), "37.4× faster");
   assertEquals(formatSpeedup(100, 102), "~same");
   assertEquals(formatSpeedup(100, 250), "2.5× slower");
+
+  assertEquals(formatBytesDelta(undefined, 100), "—");
+  assertEquals(formatBytesDelta(100 * 1024 * 1024, 100.5 * 1024 * 1024), "~same");
+  assertEquals(formatBytesDelta(80 * 1024 * 1024, 88 * 1024 * 1024), "+8.0 MB (+10%)");
+  assertEquals(formatBytesDelta(100 * 1024 * 1024, 90 * 1024 * 1024), "-10.0 MB (-10%)");
+
+  assertEquals(formatUtcTimestamp("2026-11-30T16:48:12.345Z"), "2026-11-30 16:48 UTC");
+  assertEquals(formatUtcTimestamp("custom-date"), "custom-date");
 });
 
 Deno.test("parseBenchmarkArgs, joinPath, extractRecipeVersion, and isolated config", () => {
