@@ -10,6 +10,7 @@ import {
   extractRecipeVersion,
   formatSingleRunMarkdown,
   joinPath,
+  main,
   parseBenchmarkArgs,
   runBenchmark,
 } from "./run-benchmark.ts";
@@ -58,6 +59,17 @@ Deno.test("benchmark suite levain-bench-1.0 corpus is deterministic, 300 recipes
   assertEquals(dirs.length, 16);
   assertEquals(written.size, BENCHMARK_SUITE_RECIPE_COUNT);
   assertEquals(written.has("C:\\bench\\corpus\\core\\bench-stack.levain.yaml"), true);
+
+  const posixWritten = new Map<string, string>();
+  assertEquals(
+    materializeSuiteCorpus("/bench/corpus/", {
+      isWindows: false,
+      mkdirRecursive: () => {},
+      writeTextFile: (p, c) => posixWritten.set(p, c),
+    }),
+    BENCHMARK_SUITE_RECIPE_COUNT,
+  );
+  assertEquals(posixWritten.has("/bench/corpus/core/bench-stack.levain.yaml"), true);
 });
 
 Deno.test("benchmark types helpers handle semver, stats, duration, bytes, and speedup", () => {
@@ -319,9 +331,9 @@ Deno.test("runBenchmark runs frozen levain-bench-1.0 by default, supports custom
     "does not exist",
   );
 
-  // Non-zero exit in warmup or iteration throws clearly
+  // Non-zero exit in warmup or iteration throws clearly (both stderr and stdout fallback)
   const failingDeps = makeDeps("1.1.3", false);
-  failingDeps.execCommand = () => Promise.resolve({ code: 1, stdout: "", stderr: "boom", durationMs: 5 });
+  failingDeps.execCommand = () => Promise.resolve({ code: 1, stdout: "stdout-boom", stderr: "", durationMs: 5 });
   await assertRejects(
     () => runBenchmark({ levainHome: "/h", iterations: 1, warmup: 1, runner: "r" }, failingDeps),
     Error,
@@ -331,6 +343,17 @@ Deno.test("runBenchmark runs frozen levain-bench-1.0 by default, supports custom
     () => runBenchmark({ levainHome: "/h", iterations: 1, warmup: 0, runner: "r" }, failingDeps),
     Error,
     "iteration 1 failed",
+  );
+  failingDeps.execCommand = () => Promise.resolve({ code: 1, stdout: "", stderr: "stderr-boom", durationMs: 5 });
+  await assertRejects(
+    () => runBenchmark({ levainHome: "/h", iterations: 1, warmup: 1, runner: "r" }, failingDeps),
+    Error,
+    "stderr-boom",
+  );
+  await assertRejects(
+    () => runBenchmark({ levainHome: "/h", iterations: 1, warmup: 0, runner: "r" }, failingDeps),
+    Error,
+    "stderr-boom",
   );
 
   // Validators reject invalid JSON or missing LEVAIN_CURRENT
@@ -349,7 +372,9 @@ Deno.test("runBenchmark runs frozen levain-bench-1.0 by default, supports custom
     const f = `${subDir}/sample.txt`;
     defDeps.writeTextFile(f, "hello");
     assertEquals(defDeps.exists(f), true);
+    assertEquals(defDeps.exists(`${tmpDir}/missing`), false);
     assertEquals(defDeps.statSize(f), 5);
+    assertEquals(defDeps.statSize(subDir), undefined);
     assertEquals(defDeps.statSize(`${tmpDir}/missing`), undefined);
     assertEquals(defDeps.readTextFile(f), "hello");
     assertEquals(defDeps.readDirEntries(subDir).length, 1);
@@ -357,6 +382,8 @@ Deno.test("runBenchmark runs frozen levain-bench-1.0 by default, supports custom
     assertEquals(res.code, 0);
     assertEquals(defDeps.nowIso().includes("T"), true);
     defDeps.log("benchmark smoke log");
+    defDeps.removeDir(`${tmpDir}/does-not-exist`);
+    await assertRejects(() => main(["--levain-home", `${tmpDir}/missing-home`]), Error, "launcher not found");
   } finally {
     defDeps.removeDir(tmpDir);
   }

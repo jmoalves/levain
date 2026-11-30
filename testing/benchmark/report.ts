@@ -52,9 +52,13 @@ function buildModeOrder(mode: BuildMode): number {
   return mode === "compile" ? 0 : 1;
 }
 
+function suiteOf(entry: BenchmarkSnapshot): string {
+  return entry.suite || BENCHMARK_SUITE_ID;
+}
+
 export function sortHistoryEntries(entries: BenchmarkSnapshot[]): BenchmarkSnapshot[] {
   return [...entries].sort((a, b) => {
-    const suiteCmp = a.suite.localeCompare(b.suite);
+    const suiteCmp = suiteOf(a).localeCompare(suiteOf(b));
     if (suiteCmp !== 0) return suiteCmp;
     const verCmp = compareSemver(a.version, b.version);
     if (verCmp !== 0) return verCmp;
@@ -71,12 +75,12 @@ export function upsertHistoryEntry(
 ): BenchmarkHistory {
   const normalized: BenchmarkSnapshot = {
     ...entry,
-    suite: entry.suite || BENCHMARK_SUITE_ID,
+    suite: suiteOf(entry),
   };
   const filtered = history.entries.filter(
     (e) =>
       !(
-        (e.suite || BENCHMARK_SUITE_ID) === normalized.suite &&
+        suiteOf(e) === normalized.suite &&
         e.version === normalized.version &&
         e.buildMode === normalized.buildMode &&
         e.runner === normalized.runner
@@ -100,7 +104,7 @@ export function findEntry(
   const cleanVer = version.trim().replace(/^v/i, "");
   return history.entries.find(
     (e) =>
-      (e.suite || BENCHMARK_SUITE_ID) === suite &&
+      suiteOf(e) === suite &&
       e.version === cleanVer &&
       e.buildMode === buildMode &&
       (!runner || e.runner === runner),
@@ -131,7 +135,7 @@ export function selectBaselineEntry(
 
   const older = history.entries.filter(
     (e) =>
-      (e.suite || BENCHMARK_SUITE_ID) === suite &&
+      suiteOf(e) === suite &&
       e.buildMode === "compile" &&
       (!runner || e.runner === runner) &&
       compareSemver(e.version, cleanTarget) < 0,
@@ -157,7 +161,7 @@ export function renderReleasePerformanceMarkdown(options: {
     throw new Error("At least one benchmark snapshot (compile or bundle) is required.");
   }
 
-  const suite = primary.suite || BENCHMARK_SUITE_ID;
+  const suite = suiteOf(primary);
   const runner = primary.runner;
   const version = primary.version;
   const catalogPackages = primary.catalogPackages;
@@ -165,7 +169,7 @@ export function renderReleasePerformanceMarkdown(options: {
   const warmup = primary.warmup;
 
   // Guard against ever comparing incompatible benchmark suites
-  const safeBaseline = baseline && (baseline.suite || BENCHMARK_SUITE_ID) === suite ? baseline : undefined;
+  const safeBaseline = baseline && suiteOf(baseline) === suite ? baseline : undefined;
 
   const metricOrder: Array<{ id: string; label: string }> = [];
   const seen = new Set<string>();
@@ -292,9 +296,9 @@ export function renderDashboardHtml(
   repoUrl = DEFAULT_REPO_URL,
 ): string {
   const sorted = sortHistoryEntries(history.entries);
-  const suites = [...new Set(sorted.map((e) => e.suite || BENCHMARK_SUITE_ID))];
+  const suites = [...new Set(sorted.map(suiteOf))];
   const activeSuite = suites.length > 0 ? suites[suites.length - 1] : BENCHMARK_SUITE_ID;
-  const activeEntries = sorted.filter((e) => (e.suite || BENCHMARK_SUITE_ID) === activeSuite);
+  const activeEntries = sorted.filter((e) => suiteOf(e) === activeSuite);
   const versions = [...new Set(activeEntries.map((e) => e.version))];
   const latestVersion = versions.length > 0 ? versions[versions.length - 1] : undefined;
   const latestCompile = latestVersion ? findEntry(history, latestVersion, "compile", activeSuite) : undefined;
@@ -319,7 +323,7 @@ export function renderDashboardHtml(
   }).join("");
 
   const tableRows = sorted.map((entry) => {
-    const suite = entry.suite || BENCHMARK_SUITE_ID;
+    const suite = suiteOf(entry);
     const startup = formatDurationMs(getMetricMedian(entry, "startup"));
     const list = formatDurationMs(getMetricMedian(entry, "catalog_list"));
     const info = formatDurationMs(getMetricMedian(entry, "info_pkg"));

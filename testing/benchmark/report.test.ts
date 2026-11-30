@@ -63,6 +63,7 @@ Deno.test("upsertHistoryEntry deduplicates per suite, sorts cleanly, and never m
   const v1CompileOld = makeSnapshot("1.1.3", "compile", 150, 140, true, "levain-bench-1.0");
   const v1CompileNew = makeSnapshot("1.1.3", "compile", 130, 120, true, "levain-bench-1.0");
   const v1Next = makeSnapshot("1.1.4", "compile", 125, 115, true, "levain-bench-1.0");
+  const v1NextAltRunner = { ...v1Next, runner: "windows-11-client" };
   const v2SuiteEntry = makeSnapshot("1.1.4", "compile", 310, 115, true, "levain-bench-2.0");
 
   let history = createEmptyHistory("2026-11-30T09:00:00.000Z");
@@ -72,13 +73,15 @@ Deno.test("upsertHistoryEntry deduplicates per suite, sorts cleanly, and never m
   history = upsertHistoryEntry(history, v0);
   history = upsertHistoryEntry(history, v1CompileNew);
   history = upsertHistoryEntry(history, v1Next);
+  history = upsertHistoryEntry(history, v1NextAltRunner);
 
-  assertEquals(history.entries.map((e) => `${e.suite}:${e.version}:${e.buildMode}`), [
-    "levain-bench-1.0:0.93.1:compile",
-    "levain-bench-1.0:1.1.3:compile",
-    "levain-bench-1.0:1.1.3:bundle",
-    "levain-bench-1.0:1.1.4:compile",
-    "levain-bench-2.0:1.1.4:compile",
+  assertEquals(history.entries.map((e) => `${e.suite}:${e.version}:${e.buildMode}:${e.runner}`), [
+    "levain-bench-1.0:0.93.1:compile:windows-latest",
+    "levain-bench-1.0:1.1.3:compile:windows-latest",
+    "levain-bench-1.0:1.1.3:bundle:windows-latest",
+    "levain-bench-1.0:1.1.4:compile:windows-11-client",
+    "levain-bench-1.0:1.1.4:compile:windows-latest",
+    "levain-bench-2.0:1.1.4:compile:windows-latest",
   ]);
   assertEquals(findEntry(history, "v1.1.3", "compile", "levain-bench-1.0")?.metrics[1].medianMs, 130);
 
@@ -94,6 +97,13 @@ Deno.test("upsertHistoryEntry deduplicates per suite, sorts cleanly, and never m
     entries: history.entries.filter((e) => e.version !== "0.93.1"),
   };
   assertEquals(selectBaselineEntry(withoutV0, "1.1.4", "levain-bench-1.0")?.version, "1.1.3");
+
+  // Legacy snapshot with empty suite falls back to BENCHMARK_SUITE_ID cleanly
+  const emptySuiteHist = upsertHistoryEntry(createEmptyHistory(), {
+    ...makeSnapshot("1.1.2", "compile", 140),
+    suite: "",
+  });
+  assertEquals(emptySuiteHist.entries[0].suite, BENCHMARK_SUITE_ID);
 });
 
 Deno.test("renderReleasePerformanceMarkdown includes suite ID, ignores mismatched suite baselines, and formats sizes", () => {
@@ -116,11 +126,17 @@ Deno.test("renderReleasePerformanceMarkdown includes suite ID, ignores mismatche
   assertStringIncludes(md, "Runtime binary size");
   assertStringIncludes(md, "Release `.zip` size");
 
-  // Guard against mismatched suite baseline
+  // Guard against mismatched suite baseline & render without release zip or dashboard link
   const v2Compile = makeSnapshot("2.0.0", "compile", 200, 110, true, "levain-bench-2.0");
-  const mdMismatched = renderReleasePerformanceMarkdown({ compile: v2Compile, baseline: v0 });
+  v2Compile.artifacts.releaseZipBytes = undefined;
+  const mdMismatched = renderReleasePerformanceMarkdown({ compile: v2Compile, baseline: v0, dashboardUrl: "" });
   assertEquals(mdMismatched.includes("v0.93.1"), false);
+  assertEquals(mdMismatched.includes("Release `.zip` size"), false);
   assertStringIncludes(mdMismatched, "`levain-bench-2.0`");
+
+  // Bundle-only rendering (without compile snapshot)
+  const mdBundleOnly = renderReleasePerformanceMarkdown({ bundle: v1Bundle });
+  assertStringIncludes(mdBundleOnly, "`v1.1.3` (`bundle`)");
 
   assertThrows(() => renderReleasePerformanceMarkdown({}), Error, "At least one benchmark snapshot");
 });
@@ -192,6 +208,11 @@ Deno.test("renderDashboardHtml, renderRedirectHtml, escapeHtml, and runReportCli
     assertEquals(xssHtml.includes("</script><img"), false);
     assertStringIncludes(xssHtml, "\\u003c/script\\u003e");
 
+    // Empty history dashboard renders cleanly with default active suite
+    const emptyHtml = renderDashboardHtml(createEmptyHistory("2026-11-30T10:00:00.000Z"));
+    assertStringIncludes(emptyHtml, BENCHMARK_SUITE_ID);
+    assertStringIncludes(emptyHtml, "Single executable");
+
     const md = await Deno.readTextFile(mdFile);
     assertStringIncludes(md, "37.4× faster");
     assertStringIncludes(md, BENCHMARK_SUITE_ID);
@@ -199,6 +220,10 @@ Deno.test("renderDashboardHtml, renderRedirectHtml, escapeHtml, and runReportCli
 
     const reloaded = runReportCli(["--history", histFile]);
     assertEquals(reloaded.entries.length, 3);
+
+    const badJsonFile = `${tmpDir}/bad.json`;
+    await Deno.writeTextFile(badJsonFile, "{broken json");
+    assertThrows(() => runReportCli(["--history", badJsonFile]));
 
     assertThrows(() => parseReportCliArgs(["--add"]), Error, "Missing value");
     assertThrows(() => parseReportCliArgs(["--unknown"]), Error, "Unknown option");

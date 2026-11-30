@@ -199,9 +199,7 @@ export function detectInstalledRuntime(
   const bundleJsBytes = deps.statSize(bundlePath);
 
   let detectedMode: BuildMode;
-  if (levainExeBytes !== undefined && bundleJsBytes === undefined) {
-    detectedMode = "compile";
-  } else if (denoExeBytes !== undefined && bundleJsBytes !== undefined) {
+  if (denoExeBytes !== undefined && bundleJsBytes !== undefined) {
     detectedMode = "bundle";
   } else if (levainExeBytes !== undefined) {
     detectedMode = "compile";
@@ -234,13 +232,13 @@ export function detectInstalledRuntime(
   const artifacts: ArtifactSizes = buildMode === "compile"
     ? {
       runtimeMode: "compile",
-      runtimeBytes: levainExeBytes ?? 0,
+      runtimeBytes: levainExeBytes!,
       levainExeBytes,
       ...(overrides.releaseZipBytes !== undefined ? { releaseZipBytes: overrides.releaseZipBytes } : {}),
     }
     : {
       runtimeMode: "bundle",
-      runtimeBytes: (denoExeBytes ?? 0) + (bundleJsBytes ?? 0),
+      runtimeBytes: denoExeBytes! + bundleJsBytes!,
       denoExeBytes,
       bundleJsBytes,
       ...(overrides.releaseZipBytes !== undefined ? { releaseZipBytes: overrides.releaseZipBytes } : {}),
