@@ -1,0 +1,377 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Levain CLI Benchmarks</title>
+  <style>
+    :root {
+      --bg: #f8fafc;
+      --card: #ffffff;
+      --text: #0f172a;
+      --muted: #475569;
+      --border: #e2e8f0;
+      --compile: #2563eb;
+      --bundle: #059669;
+      --accent: #7c3aed;
+      --grid: #e2e8f0;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: #0b1120;
+        --card: #111827;
+        --text: #f1f5f9;
+        --muted: #94a3b8;
+        --border: #1e293b;
+        --compile: #60a5fa;
+        --bundle: #34d399;
+        --accent: #a78bfa;
+        --grid: #1e293b;
+      }
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.5;
+    }
+    .container { max-width: 1220px; margin: 0 auto; padding: 2rem 1.25rem 3rem; }
+    header { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 1rem; margin-bottom: 1.5rem; }
+    h1 { margin: 0; font-size: 1.8rem; }
+    .subtitle { color: var(--muted); margin: 0.3rem 0 0; font-size: 0.95rem; }
+    .header-links { display: flex; gap: 1rem; font-size: 0.9rem; align-items: center; }
+    a { color: var(--compile); text-decoration: none; }
+    a:hover { text-decoration: underline; }
+    .controls { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 1rem; margin-bottom: 1.25rem; }
+    .suite-picker { display: flex; align-items: center; gap: 0.5rem; font-size: 0.9rem; }
+    select {
+      background: var(--card);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 0.35rem 0.65rem;
+      font-size: 0.9rem;
+    }
+    .kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 1rem; margin-bottom: 1.75rem; }
+    .kpi {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 1rem 1.15rem;
+    }
+    .kpi-label { font-size: 0.8rem; color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em; }
+    .kpi-value { font-size: 1.6rem; font-weight: 700; margin-top: 0.25rem; }
+    .kpi-note { font-size: 0.82rem; color: var(--muted); margin-top: 0.2rem; }
+    .legend { display: flex; gap: 1.25rem; align-items: center; font-size: 0.9rem; }
+    .dot { display: inline-block; width: 11px; height: 11px; border-radius: 50%; margin-right: 0.4rem; vertical-align: middle; }
+    .charts { display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: 1rem; margin-bottom: 2rem; }
+    .chart-card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 1rem 1.1rem;
+    }
+    .chart-title { font-weight: 600; font-size: 0.98rem; margin: 0 0 0.2rem; }
+    .chart-sub { color: var(--muted); font-size: 0.8rem; margin: 0 0 0.75rem; }
+    .chart-card svg { width: 100%; height: auto; display: block; }
+    .table-card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 1rem 1.15rem;
+      overflow-x: auto;
+    }
+    table { width: 100%; border-collapse: collapse; font-size: 0.88rem; }
+    th, td { text-align: left; padding: 0.55rem 0.65rem; border-bottom: 1px solid var(--border); white-space: nowrap; }
+    th { color: var(--muted); font-weight: 600; font-size: 0.78rem; text-transform: uppercase; letter-spacing: 0.03em; }
+    .badge {
+      display: inline-block;
+      padding: 0.12rem 0.5rem;
+      border-radius: 999px;
+      font-size: 0.75rem;
+      font-weight: 600;
+    }
+    .badge-compile { background: color-mix(in srgb, var(--compile) 16%, transparent); color: var(--compile); }
+    .badge-bundle { background: color-mix(in srgb, var(--bundle) 16%, transparent); color: var(--bundle); }
+    footer { margin-top: 1.5rem; color: var(--muted); font-size: 0.82rem; display: flex; justify-content: space-between; flex-wrap: wrap; gap: 0.5rem; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header>
+      <div>
+        <h1>Levain CLI Benchmarks</h1>
+        <p class="subtitle">Reproducible local Windows benchmarks against versioned, frozen synthetic suites (median of 5 runs, zero network I/O) — lower is better.</p>
+      </div>
+      <div class="header-links">
+        <a href="https://github.com/jmoalves/levain" target="_blank" rel="noopener">Repository</a>
+        <a href="https://github.com/jmoalves/levain/releases" target="_blank" rel="noopener">Releases</a>
+        <a href="./history.json">Raw history.json</a>
+      </div>
+    </header>
+
+    <section class="kpis">
+      <div class="kpi">
+        <div class="kpi-label">Active Suite</div>
+        <div class="kpi-value" id="kpi-suite">levain-bench-1.0</div>
+        <div class="kpi-note">2 release(s) tracked in this suite</div>
+      </div>
+      <div class="kpi">
+        <div class="kpi-label">Catalog Scan (list)</div>
+        <div class="kpi-value">243 ms</div>
+        <div class="kpi-note">3.0× faster vs v0.93.1</div>
+      </div>
+      <div class="kpi">
+        <div class="kpi-label">CLI Startup</div>
+        <div class="kpi-value">184 ms</div>
+        <div class="kpi-note">Latest v1.1.3 (compile)</div>
+      </div>
+      <div class="kpi">
+        <div class="kpi-label">Runtime Size (compile / bundle)</div>
+        <div class="kpi-value">88.2 MB</div>
+        <div class="kpi-note">bundle: 94.9 MB</div>
+      </div>
+    </section>
+
+    <div class="controls">
+      <div class="legend">
+        <span><span class="dot" style="background: var(--compile)"></span><code>compile</code> (levain.exe)</span>
+        <span><span class="dot" style="background: var(--bundle)"></span><code>bundle</code> (deno.exe + levain.bundle.js)</span>
+      </div>
+      <div class="suite-picker">
+        <label for="suite-select"><strong>Benchmark Suite:</strong></label>
+        <select id="suite-select"><option value="levain-bench-1.0" selected>levain-bench-1.0</option></select>
+      </div>
+    </div>
+
+    <section id="charts" class="charts" aria-label="Benchmark Trend Charts"></section>
+
+    <section class="table-card">
+      <h2 style="margin: 0 0 0.75rem; font-size: 1.05rem;">Release History</h2>
+      <table>
+        <thead>
+          <tr>
+            <th>Suite</th>
+            <th>Version</th>
+            <th>Mode</th>
+            <th>Runner</th>
+            <th>Startup</th>
+            <th>Catalog list</th>
+            <th>Info</th>
+            <th>Explain</th>
+            <th>Info JSON</th>
+            <th>Activate</th>
+            <th>Runtime</th>
+            <th>Release .zip</th>
+          </tr>
+        </thead>
+        <tbody id="history-tbody">
+          <tr data-suite="levain-bench-1.0">
+      <td><code>levain-bench-1.0</code></td>
+      <td><a href="https://github.com/jmoalves/levain/releases/tag/v0.93.1" target="_blank" rel="noopener">v0.93.1</a></td>
+      <td><span class="badge badge-compile">compile</span></td>
+      <td>windows-latest</td>
+      <td>249 ms</td>
+      <td><strong>732 ms</strong></td>
+      <td>736 ms</td>
+      <td>748 ms</td>
+      <td>—</td>
+      <td>—</td>
+      <td>81.3 MB</td>
+      <td>73.4 MB</td>
+    </tr>
+<tr data-suite="levain-bench-1.0">
+      <td><code>levain-bench-1.0</code></td>
+      <td><a href="https://github.com/jmoalves/levain/releases/tag/v1.1.3" target="_blank" rel="noopener">v1.1.3</a></td>
+      <td><span class="badge badge-compile">compile</span></td>
+      <td>windows-latest</td>
+      <td>184 ms</td>
+      <td><strong>243 ms</strong></td>
+      <td>227 ms</td>
+      <td>251 ms</td>
+      <td>248 ms</td>
+      <td>189 ms</td>
+      <td>88.2 MB</td>
+      <td>75.5 MB</td>
+    </tr>
+<tr data-suite="levain-bench-1.0">
+      <td><code>levain-bench-1.0</code></td>
+      <td><a href="https://github.com/jmoalves/levain/releases/tag/v1.1.3" target="_blank" rel="noopener">v1.1.3</a></td>
+      <td><span class="badge badge-bundle">bundle</span></td>
+      <td>windows-latest</td>
+      <td>180 ms</td>
+      <td><strong>230 ms</strong></td>
+      <td>221 ms</td>
+      <td>222 ms</td>
+      <td>223 ms</td>
+      <td>171 ms</td>
+      <td>94.9 MB</td>
+      <td>82.3 MB</td>
+    </tr>
+        </tbody>
+      </table>
+    </section>
+
+    <footer>
+      <span>Last updated: 2026-11-30T16:48:08.538Z</span>
+      <span>Results are only comparable within the same benchmark suite version (e.g. <code>levain-bench-1.0</code>).</span>
+    </footer>
+  </div>
+
+  <script id="benchmark-history-data" type="application/json">{"schemaVersion":1,"updatedAt":"2026-11-30T16:48:08.538Z","entries":[{"schemaVersion":1,"suite":"levain-bench-1.0","version":"0.93.1","buildMode":"compile","runner":"windows-latest","recordedAt":"2026-11-30T16:47:11.804Z","iterations":5,"warmup":1,"catalogPackages":300,"artifacts":{"runtimeMode":"compile","runtimeBytes":85291281,"levainExeBytes":85291281,"releaseZipBytes":76938464},"metrics":[{"id":"startup","label":"Startup (`levain`)","supported":true,"medianMs":249.4,"minMs":235.6,"maxMs":257.3,"meanMs":246.9,"samplesMs":[249.4,257.3,238.6,235.6,253.7]},{"id":"catalog_list","label":"Catalog scan (`list`)","supported":true,"medianMs":731.7,"minMs":715.3,"maxMs":737.2,"meanMs":726.9,"samplesMs":[717.8,737.2,732.5,715.3,731.7]},{"id":"info_pkg","label":"Package info (`info bench-app-001`)","supported":true,"medianMs":736.1,"minMs":714,"maxMs":750.5,"meanMs":733.5,"samplesMs":[736.1,750.5,741.5,714,725.5]},{"id":"explain_pkg","label":"Playbook (`explain bench-stack`)","supported":true,"medianMs":748.3,"minMs":727.5,"maxMs":809.8,"meanMs":765.4,"samplesMs":[727.5,739.5,748.3,809.8,802.1]},{"id":"info_json","label":"JSON query (`info --json bench-app-001`)","supported":false,"medianMs":null,"minMs":null,"maxMs":null,"meanMs":null,"samplesMs":[],"skipReason":"Requires Levain \u003e= 1.0.0"},{"id":"activate_cmd","label":"Shell activate (`_activate-machine cmd`)","supported":false,"medianMs":null,"minMs":null,"maxMs":null,"meanMs":null,"samplesMs":[],"skipReason":"Requires Levain \u003e= 1.0.0"}]},{"schemaVersion":1,"suite":"levain-bench-1.0","version":"1.1.3","buildMode":"compile","runner":"windows-latest","recordedAt":"2026-11-30T16:47:33.486Z","iterations":5,"warmup":1,"catalogPackages":300,"artifacts":{"runtimeMode":"compile","runtimeBytes":92476116,"levainExeBytes":92476116,"releaseZipBytes":79123702},"metrics":[{"id":"startup","label":"Startup (`levain`)","supported":true,"medianMs":184.3,"minMs":174.1,"maxMs":226.5,"meanMs":192.8,"samplesMs":[175.3,226.5,203.7,174.1,184.3]},{"id":"catalog_list","label":"Catalog scan (`list`)","supported":true,"medianMs":242.9,"minMs":240.6,"maxMs":247.9,"meanMs":243.9,"samplesMs":[242.9,240.6,247.9,241.9,246.2]},{"id":"info_pkg","label":"Package info (`info bench-app-001`)","supported":true,"medianMs":227.3,"minMs":223.6,"maxMs":231.7,"meanMs":227.2,"samplesMs":[227.3,227.4,226,223.6,231.7]},{"id":"explain_pkg","label":"Playbook (`explain bench-stack`)","supported":true,"medianMs":251,"minMs":227.2,"maxMs":275.2,"meanMs":249.1,"samplesMs":[235.5,227.2,256.8,251,275.2]},{"id":"info_json","label":"JSON query (`info --json bench-app-001`)","supported":true,"medianMs":248.4,"minMs":245.8,"maxMs":260.8,"meanMs":250.7,"samplesMs":[250.7,248.4,245.8,260.8,247.7]},{"id":"activate_cmd","label":"Shell activate (`_activate-machine cmd`)","supported":true,"medianMs":188.7,"minMs":175.8,"maxMs":202.4,"meanMs":188.8,"samplesMs":[191.2,186,202.4,188.7,175.8]}]},{"schemaVersion":1,"suite":"levain-bench-1.0","version":"1.1.3","buildMode":"bundle","runner":"windows-latest","recordedAt":"2026-11-30T16:47:46.013Z","iterations":5,"warmup":1,"catalogPackages":300,"artifacts":{"runtimeMode":"bundle","runtimeBytes":99528059,"denoExeBytes":98081568,"bundleJsBytes":1446491,"releaseZipBytes":86279787},"metrics":[{"id":"startup","label":"Startup (`levain`)","supported":true,"medianMs":179.5,"minMs":169.4,"maxMs":193.1,"meanMs":178.6,"samplesMs":[193.1,169.4,179.5,180.6,170.2]},{"id":"catalog_list","label":"Catalog scan (`list`)","supported":true,"medianMs":230.3,"minMs":225.8,"maxMs":232.7,"meanMs":229.7,"samplesMs":[232.7,225.8,230.3,231.6,228.1]},{"id":"info_pkg","label":"Package info (`info bench-app-001`)","supported":true,"medianMs":220.9,"minMs":215.6,"maxMs":227.5,"meanMs":221.1,"samplesMs":[218.4,220.9,223.3,215.6,227.5]},{"id":"explain_pkg","label":"Playbook (`explain bench-stack`)","supported":true,"medianMs":221.6,"minMs":219.1,"maxMs":231.8,"meanMs":223.4,"samplesMs":[231.8,219.1,221.6,221.3,223.3]},{"id":"info_json","label":"JSON query (`info --json bench-app-001`)","supported":true,"medianMs":222.8,"minMs":211.4,"maxMs":228.2,"meanMs":221.3,"samplesMs":[222.8,219.3,228.2,211.4,224.9]},{"id":"activate_cmd","label":"Shell activate (`_activate-machine cmd`)","supported":true,"medianMs":170.7,"minMs":166.9,"maxMs":176.3,"meanMs":171.7,"samplesMs":[176.3,168.8,175.9,166.9,170.7]}]}]}</script>
+  <script>
+    (function () {
+      const dataEl = document.getElementById("benchmark-history-data");
+      const history = JSON.parse(dataEl.textContent || '{"entries":[]}');
+      const allEntries = history.entries || [];
+      const chartsHost = document.getElementById("charts");
+      const suiteSelect = document.getElementById("suite-select");
+      const kpiSuite = document.getElementById("kpi-suite");
+
+      const chartDefs = [
+        { id: "catalog_list", title: "Catalog Scan (levain list)", subtitle: "Full frozen recipe corpus crawl + YAML parsing (ms)" },
+        { id: "startup", title: "CLI Startup (levain)", subtitle: "Launcher + runtime bootstrap overhead (ms)" },
+        { id: "info_pkg", title: "Package Info (levain info)", subtitle: "Single package metadata lookup (ms)" },
+        { id: "explain_pkg", title: "Playbook Resolution (levain explain)", subtitle: "5-package dependency graph + action expansion (ms)" },
+        { id: "info_json", title: "JSON Query (levain info --json)", subtitle: "Structured output for external integrations (v1+, ms)" },
+        { id: "activate_cmd", title: "Shell Activation (_activate-machine)", subtitle: "Environment export latency (v1+, ms)" },
+      ];
+
+      function fmtMs(v) {
+        if (v == null) return "N/A";
+        return v >= 1000 ? (v / 1000).toFixed(2) + " s" : Math.round(v) + " ms";
+      }
+
+      function renderSuite(suiteId) {
+        chartsHost.textContent = "";
+        if (kpiSuite) kpiSuite.textContent = suiteId;
+        const entries = allEntries.filter((e) => (e.suite || "levain-bench-1.0") === suiteId);
+        const versions = Array.from(new Set(entries.map((e) => e.version)));
+
+        document.querySelectorAll("#history-tbody tr").forEach((tr) => {
+          tr.style.display = tr.getAttribute("data-suite") === suiteId ? "" : "none";
+        });
+
+        function getVal(version, mode, metricId) {
+          const entry = entries.find((e) => e.version === version && e.buildMode === mode);
+          if (!entry) return null;
+          const m = (entry.metrics || []).find((x) => x.id === metricId);
+          return m && m.supported ? m.medianMs : null;
+        }
+
+        chartDefs.forEach((def) => {
+          const compilePts = versions.map((v) => getVal(v, "compile", def.id));
+          const bundlePts = versions.map((v) => getVal(v, "bundle", def.id));
+          const allVals = [...compilePts, ...bundlePts].filter((v) => typeof v === "number" && Number.isFinite(v));
+          const card = document.createElement("div");
+          card.className = "chart-card";
+
+          const title = document.createElement("div");
+          title.className = "chart-title";
+          title.textContent = def.title;
+          card.appendChild(title);
+
+          const sub = document.createElement("div");
+          sub.className = "chart-sub";
+          sub.textContent = def.subtitle;
+          card.appendChild(sub);
+
+          if (allVals.length === 0) {
+            const empty = document.createElement("p");
+            empty.className = "chart-sub";
+            empty.textContent = "No data recorded yet.";
+            card.appendChild(empty);
+            chartsHost.appendChild(card);
+            return;
+          }
+
+          const W = 480, H = 200, padL = 54, padR = 18, padT = 16, padB = 34;
+          const plotW = W - padL - padR;
+          const plotH = H - padT - padB;
+          const maxVal = Math.max(...allVals) * 1.15 || 1;
+          const xFor = (i) => versions.length === 1 ? padL + plotW / 2 : padL + (i / (versions.length - 1)) * plotW;
+          const yFor = (val) => padT + plotH - (val / maxVal) * plotH;
+
+          const svgNS = "http://www.w3.org/2000/svg";
+          const svg = document.createElementNS(svgNS, "svg");
+          svg.setAttribute("viewBox", "0 0 " + W + " " + H);
+
+          for (let g = 0; g <= 4; g++) {
+            const val = (maxVal * g) / 4;
+            const y = yFor(val);
+            const line = document.createElementNS(svgNS, "line");
+            line.setAttribute("x1", String(padL));
+            line.setAttribute("x2", String(W - padR));
+            line.setAttribute("y1", String(y));
+            line.setAttribute("y2", String(y));
+            line.setAttribute("stroke", "var(--grid)");
+            line.setAttribute("stroke-width", "1");
+            svg.appendChild(line);
+
+            const lbl = document.createElementNS(svgNS, "text");
+            lbl.setAttribute("x", String(padL - 8));
+            lbl.setAttribute("y", String(y + 4));
+            lbl.setAttribute("text-anchor", "end");
+            lbl.setAttribute("font-size", "10");
+            lbl.setAttribute("fill", "var(--muted)");
+            lbl.textContent = fmtMs(val);
+            svg.appendChild(lbl);
+          }
+
+          versions.forEach((v, i) => {
+            const x = xFor(i);
+            const lbl = document.createElementNS(svgNS, "text");
+            lbl.setAttribute("x", String(x));
+            lbl.setAttribute("y", String(H - 10));
+            lbl.setAttribute("text-anchor", "middle");
+            lbl.setAttribute("font-size", "10.5");
+            lbl.setAttribute("fill", "var(--muted)");
+            lbl.textContent = "v" + v;
+            svg.appendChild(lbl);
+          });
+
+          function drawSeries(pts, colorVar, modeLabel) {
+            const valid = pts.map((v, i) => (v == null ? null : { x: xFor(i), y: yFor(v), v, ver: versions[i] }));
+            let pathD = "";
+            valid.forEach((pt) => {
+              if (!pt) return;
+              pathD += (pathD === "" ? "M " : " L ") + pt.x.toFixed(1) + " " + pt.y.toFixed(1);
+            });
+            if (pathD && valid.filter(Boolean).length > 1) {
+              const path = document.createElementNS(svgNS, "path");
+              path.setAttribute("d", pathD);
+              path.setAttribute("fill", "none");
+              path.setAttribute("stroke", "var(" + colorVar + ")");
+              path.setAttribute("stroke-width", "2.4");
+              svg.appendChild(path);
+            }
+            valid.forEach((pt) => {
+              if (!pt) return;
+              const c = document.createElementNS(svgNS, "circle");
+              c.setAttribute("cx", pt.x.toFixed(1));
+              c.setAttribute("cy", pt.y.toFixed(1));
+              c.setAttribute("r", "4.5");
+              c.setAttribute("fill", "var(" + colorVar + ")");
+              const titleEl = document.createElementNS(svgNS, "title");
+              titleEl.textContent = suiteId + " · v" + pt.ver + " (" + modeLabel + "): " + fmtMs(pt.v);
+              c.appendChild(titleEl);
+              svg.appendChild(c);
+            });
+          }
+
+          drawSeries(compilePts, "--compile", "compile");
+          drawSeries(bundlePts, "--bundle", "bundle");
+
+          card.appendChild(svg);
+          chartsHost.appendChild(card);
+        });
+      }
+
+      suiteSelect.addEventListener("change", () => renderSuite(suiteSelect.value));
+      renderSuite(suiteSelect.value);
+    })();
+  </script>
+</body>
+</html>
