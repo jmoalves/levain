@@ -192,22 +192,22 @@
       <div class="kpi">
         <div class="kpi-label">Active Suite</div>
         <div class="kpi-value" id="kpi-suite">levain-bench-1.0</div>
-        <div class="kpi-note" id="kpi-suite-note">2 release(s) · 300 fixed recipes</div>
+        <div class="kpi-note" id="kpi-suite-note">3 release(s) · 300 fixed recipes</div>
       </div>
       <div class="kpi">
         <div class="kpi-label">Catalog Scan (list)</div>
-        <div class="kpi-value" id="kpi-list">243 ms</div>
-        <div class="kpi-note" id="kpi-list-note">3.0× faster vs v0.93.1</div>
+        <div class="kpi-value" id="kpi-list">188 ms</div>
+        <div class="kpi-note" id="kpi-list-note">3.9× faster vs v0.93.1</div>
       </div>
       <div class="kpi">
         <div class="kpi-label">CLI Startup</div>
-        <div class="kpi-value" id="kpi-startup">184 ms</div>
-        <div class="kpi-note" id="kpi-startup-note">Latest v1.1.3 (compile)</div>
+        <div class="kpi-value" id="kpi-startup">140 ms</div>
+        <div class="kpi-note" id="kpi-startup-note">Latest v1.1.4 (compile)</div>
       </div>
       <div class="kpi">
         <div class="kpi-label">Runtime &amp; Download Size</div>
         <div class="kpi-value" id="kpi-size">88.2 MB</div>
-        <div class="kpi-note" id="kpi-size-note">bundle: 94.9 MB · zip: 75.5 MB</div>
+        <div class="kpi-note" id="kpi-size-note">bundle: 94.9 MB · Single executable</div>
       </div>
     </section>
 
@@ -264,7 +264,33 @@
         </thead>
         <tbody id="history-tbody">
           <tr data-suite="levain-bench-1.0" data-runner="windows-latest">
-      <td><a href="https://github.com/jmoalves/levain/releases/tag/v1.1.3" target="_blank" rel="noopener">v1.1.3</a> <span class="badge badge-latest">latest</span></td>
+      <td><a href="https://github.com/jmoalves/levain/releases/tag/v1.1.4" target="_blank" rel="noopener">v1.1.4</a> <span class="badge badge-latest">latest</span></td>
+      <td><span class="badge badge-compile">compile</span></td>
+      <td>windows-latest</td>
+      <td class="num">140 ms</td>
+      <td class="num"><strong>188 ms</strong></td>
+      <td class="num">182 ms</td>
+      <td class="num">183 ms</td>
+      <td class="num">187 ms</td>
+      <td class="num">149 ms</td>
+      <td class="num">88.2 MB</td>
+      <td class="num">—</td>
+    </tr>
+<tr data-suite="levain-bench-1.0" data-runner="windows-latest">
+      <td><a href="https://github.com/jmoalves/levain/releases/tag/v1.1.4" target="_blank" rel="noopener">v1.1.4</a> <span class="badge badge-latest">latest</span></td>
+      <td><span class="badge badge-bundle">bundle</span></td>
+      <td>windows-latest</td>
+      <td class="num">130 ms</td>
+      <td class="num"><strong>173 ms</strong></td>
+      <td class="num">169 ms</td>
+      <td class="num">172 ms</td>
+      <td class="num">166 ms</td>
+      <td class="num">136 ms</td>
+      <td class="num">94.9 MB</td>
+      <td class="num">—</td>
+    </tr>
+<tr data-suite="levain-bench-1.0" data-runner="windows-latest">
+      <td><a href="https://github.com/jmoalves/levain/releases/tag/v1.1.3" target="_blank" rel="noopener">v1.1.3</a></td>
       <td><span class="badge badge-compile">compile</span></td>
       <td>windows-latest</td>
       <td class="num">184 ms</td>
@@ -277,7 +303,7 @@
       <td class="num">75.5 MB</td>
     </tr>
 <tr data-suite="levain-bench-1.0" data-runner="windows-latest">
-      <td><a href="https://github.com/jmoalves/levain/releases/tag/v1.1.3" target="_blank" rel="noopener">v1.1.3</a> <span class="badge badge-latest">latest</span></td>
+      <td><a href="https://github.com/jmoalves/levain/releases/tag/v1.1.3" target="_blank" rel="noopener">v1.1.3</a></td>
       <td><span class="badge badge-bundle">bundle</span></td>
       <td>windows-latest</td>
       <td class="num">180 ms</td>
@@ -307,12 +333,12 @@
     </section>
 
     <footer>
-      <span>Last updated: <time datetime="2026-11-30T16:48:08.538Z">2026-11-30 16:48 UTC</time></span>
+      <span>Last updated: <time datetime="2026-12-04T04:38:19.001Z">2026-12-04 04:38 UTC</time></span>
       <span>Results are only comparable within the same benchmark suite version (active: <code id="footer-suite">levain-bench-1.0</code>).</span>
     </footer>
   </div>
 
-  <script id="benchmark-history-data" type="application/json">{"schemaVersion":1,"updatedAt":"2026-11-30T16:48:08.538Z","entries":[{"schemaVersion":1,"suite":"levain-bench-1.0","version":"0.93.1","buildMode":"compile","runner":"windows-latest","recordedAt":"2026-11-30T16:47:11.804Z","iterations":5,"warmup":1,"catalogPackages":300,"artifacts":{"runtimeMode":"compile","runtimeBytes":85291281,"levainExeBytes":85291281,"releaseZipBytes":76938464},"metrics":[{"id":"startup","label":"Startup (`levain`)","supported":true,"medianMs":249.4,"minMs":235.6,"maxMs":257.3,"meanMs":246.9,"samplesMs":[249.4,257.3,238.6,235.6,253.7]},{"id":"catalog_list","label":"Catalog scan (`list`)","supported":true,"medianMs":731.7,"minMs":715.3,"maxMs":737.2,"meanMs":726.9,"samplesMs":[717.8,737.2,732.5,715.3,731.7]},{"id":"info_pkg","label":"Package info (`info bench-app-001`)","supported":true,"medianMs":736.1,"minMs":714,"maxMs":750.5,"meanMs":733.5,"samplesMs":[736.1,750.5,741.5,714,725.5]},{"id":"explain_pkg","label":"Playbook (`explain bench-stack`)","supported":true,"medianMs":748.3,"minMs":727.5,"maxMs":809.8,"meanMs":765.4,"samplesMs":[727.5,739.5,748.3,809.8,802.1]},{"id":"info_json","label":"JSON query (`info --json bench-app-001`)","supported":false,"medianMs":null,"minMs":null,"maxMs":null,"meanMs":null,"samplesMs":[],"skipReason":"Requires Levain \u003e= 1.0.0"},{"id":"activate_cmd","label":"Shell activate (`_activate-machine cmd`)","supported":false,"medianMs":null,"minMs":null,"maxMs":null,"meanMs":null,"samplesMs":[],"skipReason":"Requires Levain \u003e= 1.0.0"}]},{"schemaVersion":1,"suite":"levain-bench-1.0","version":"1.1.3","buildMode":"compile","runner":"windows-latest","recordedAt":"2026-11-30T16:47:33.486Z","iterations":5,"warmup":1,"catalogPackages":300,"artifacts":{"runtimeMode":"compile","runtimeBytes":92476116,"levainExeBytes":92476116,"releaseZipBytes":79123702},"metrics":[{"id":"startup","label":"Startup (`levain`)","supported":true,"medianMs":184.3,"minMs":174.1,"maxMs":226.5,"meanMs":192.8,"samplesMs":[175.3,226.5,203.7,174.1,184.3]},{"id":"catalog_list","label":"Catalog scan (`list`)","supported":true,"medianMs":242.9,"minMs":240.6,"maxMs":247.9,"meanMs":243.9,"samplesMs":[242.9,240.6,247.9,241.9,246.2]},{"id":"info_pkg","label":"Package info (`info bench-app-001`)","supported":true,"medianMs":227.3,"minMs":223.6,"maxMs":231.7,"meanMs":227.2,"samplesMs":[227.3,227.4,226,223.6,231.7]},{"id":"explain_pkg","label":"Playbook (`explain bench-stack`)","supported":true,"medianMs":251,"minMs":227.2,"maxMs":275.2,"meanMs":249.1,"samplesMs":[235.5,227.2,256.8,251,275.2]},{"id":"info_json","label":"JSON query (`info --json bench-app-001`)","supported":true,"medianMs":248.4,"minMs":245.8,"maxMs":260.8,"meanMs":250.7,"samplesMs":[250.7,248.4,245.8,260.8,247.7]},{"id":"activate_cmd","label":"Shell activate (`_activate-machine cmd`)","supported":true,"medianMs":188.7,"minMs":175.8,"maxMs":202.4,"meanMs":188.8,"samplesMs":[191.2,186,202.4,188.7,175.8]}]},{"schemaVersion":1,"suite":"levain-bench-1.0","version":"1.1.3","buildMode":"bundle","runner":"windows-latest","recordedAt":"2026-11-30T16:47:46.013Z","iterations":5,"warmup":1,"catalogPackages":300,"artifacts":{"runtimeMode":"bundle","runtimeBytes":99528059,"denoExeBytes":98081568,"bundleJsBytes":1446491,"releaseZipBytes":86279787},"metrics":[{"id":"startup","label":"Startup (`levain`)","supported":true,"medianMs":179.5,"minMs":169.4,"maxMs":193.1,"meanMs":178.6,"samplesMs":[193.1,169.4,179.5,180.6,170.2]},{"id":"catalog_list","label":"Catalog scan (`list`)","supported":true,"medianMs":230.3,"minMs":225.8,"maxMs":232.7,"meanMs":229.7,"samplesMs":[232.7,225.8,230.3,231.6,228.1]},{"id":"info_pkg","label":"Package info (`info bench-app-001`)","supported":true,"medianMs":220.9,"minMs":215.6,"maxMs":227.5,"meanMs":221.1,"samplesMs":[218.4,220.9,223.3,215.6,227.5]},{"id":"explain_pkg","label":"Playbook (`explain bench-stack`)","supported":true,"medianMs":221.6,"minMs":219.1,"maxMs":231.8,"meanMs":223.4,"samplesMs":[231.8,219.1,221.6,221.3,223.3]},{"id":"info_json","label":"JSON query (`info --json bench-app-001`)","supported":true,"medianMs":222.8,"minMs":211.4,"maxMs":228.2,"meanMs":221.3,"samplesMs":[222.8,219.3,228.2,211.4,224.9]},{"id":"activate_cmd","label":"Shell activate (`_activate-machine cmd`)","supported":true,"medianMs":170.7,"minMs":166.9,"maxMs":176.3,"meanMs":171.7,"samplesMs":[176.3,168.8,175.9,166.9,170.7]}]}]}</script>
+  <script id="benchmark-history-data" type="application/json">{"schemaVersion":1,"updatedAt":"2026-12-04T04:38:19.001Z","entries":[{"schemaVersion":1,"suite":"levain-bench-1.0","version":"0.93.1","buildMode":"compile","runner":"windows-latest","recordedAt":"2026-11-30T16:47:11.804Z","iterations":5,"warmup":1,"catalogPackages":300,"artifacts":{"runtimeMode":"compile","runtimeBytes":85291281,"levainExeBytes":85291281,"releaseZipBytes":76938464},"metrics":[{"id":"startup","label":"Startup (`levain`)","supported":true,"medianMs":249.4,"minMs":235.6,"maxMs":257.3,"meanMs":246.9,"samplesMs":[249.4,257.3,238.6,235.6,253.7]},{"id":"catalog_list","label":"Catalog scan (`list`)","supported":true,"medianMs":731.7,"minMs":715.3,"maxMs":737.2,"meanMs":726.9,"samplesMs":[717.8,737.2,732.5,715.3,731.7]},{"id":"info_pkg","label":"Package info (`info bench-app-001`)","supported":true,"medianMs":736.1,"minMs":714,"maxMs":750.5,"meanMs":733.5,"samplesMs":[736.1,750.5,741.5,714,725.5]},{"id":"explain_pkg","label":"Playbook (`explain bench-stack`)","supported":true,"medianMs":748.3,"minMs":727.5,"maxMs":809.8,"meanMs":765.4,"samplesMs":[727.5,739.5,748.3,809.8,802.1]},{"id":"info_json","label":"JSON query (`info --json bench-app-001`)","supported":false,"medianMs":null,"minMs":null,"maxMs":null,"meanMs":null,"samplesMs":[],"skipReason":"Requires Levain \u003e= 1.0.0"},{"id":"activate_cmd","label":"Shell activate (`_activate-machine cmd`)","supported":false,"medianMs":null,"minMs":null,"maxMs":null,"meanMs":null,"samplesMs":[],"skipReason":"Requires Levain \u003e= 1.0.0"}]},{"schemaVersion":1,"suite":"levain-bench-1.0","version":"1.1.3","buildMode":"compile","runner":"windows-latest","recordedAt":"2026-11-30T16:47:33.486Z","iterations":5,"warmup":1,"catalogPackages":300,"artifacts":{"runtimeMode":"compile","runtimeBytes":92476116,"levainExeBytes":92476116,"releaseZipBytes":79123702},"metrics":[{"id":"startup","label":"Startup (`levain`)","supported":true,"medianMs":184.3,"minMs":174.1,"maxMs":226.5,"meanMs":192.8,"samplesMs":[175.3,226.5,203.7,174.1,184.3]},{"id":"catalog_list","label":"Catalog scan (`list`)","supported":true,"medianMs":242.9,"minMs":240.6,"maxMs":247.9,"meanMs":243.9,"samplesMs":[242.9,240.6,247.9,241.9,246.2]},{"id":"info_pkg","label":"Package info (`info bench-app-001`)","supported":true,"medianMs":227.3,"minMs":223.6,"maxMs":231.7,"meanMs":227.2,"samplesMs":[227.3,227.4,226,223.6,231.7]},{"id":"explain_pkg","label":"Playbook (`explain bench-stack`)","supported":true,"medianMs":251,"minMs":227.2,"maxMs":275.2,"meanMs":249.1,"samplesMs":[235.5,227.2,256.8,251,275.2]},{"id":"info_json","label":"JSON query (`info --json bench-app-001`)","supported":true,"medianMs":248.4,"minMs":245.8,"maxMs":260.8,"meanMs":250.7,"samplesMs":[250.7,248.4,245.8,260.8,247.7]},{"id":"activate_cmd","label":"Shell activate (`_activate-machine cmd`)","supported":true,"medianMs":188.7,"minMs":175.8,"maxMs":202.4,"meanMs":188.8,"samplesMs":[191.2,186,202.4,188.7,175.8]}]},{"schemaVersion":1,"suite":"levain-bench-1.0","version":"1.1.3","buildMode":"bundle","runner":"windows-latest","recordedAt":"2026-11-30T16:47:46.013Z","iterations":5,"warmup":1,"catalogPackages":300,"artifacts":{"runtimeMode":"bundle","runtimeBytes":99528059,"denoExeBytes":98081568,"bundleJsBytes":1446491,"releaseZipBytes":86279787},"metrics":[{"id":"startup","label":"Startup (`levain`)","supported":true,"medianMs":179.5,"minMs":169.4,"maxMs":193.1,"meanMs":178.6,"samplesMs":[193.1,169.4,179.5,180.6,170.2]},{"id":"catalog_list","label":"Catalog scan (`list`)","supported":true,"medianMs":230.3,"minMs":225.8,"maxMs":232.7,"meanMs":229.7,"samplesMs":[232.7,225.8,230.3,231.6,228.1]},{"id":"info_pkg","label":"Package info (`info bench-app-001`)","supported":true,"medianMs":220.9,"minMs":215.6,"maxMs":227.5,"meanMs":221.1,"samplesMs":[218.4,220.9,223.3,215.6,227.5]},{"id":"explain_pkg","label":"Playbook (`explain bench-stack`)","supported":true,"medianMs":221.6,"minMs":219.1,"maxMs":231.8,"meanMs":223.4,"samplesMs":[231.8,219.1,221.6,221.3,223.3]},{"id":"info_json","label":"JSON query (`info --json bench-app-001`)","supported":true,"medianMs":222.8,"minMs":211.4,"maxMs":228.2,"meanMs":221.3,"samplesMs":[222.8,219.3,228.2,211.4,224.9]},{"id":"activate_cmd","label":"Shell activate (`_activate-machine cmd`)","supported":true,"medianMs":170.7,"minMs":166.9,"maxMs":176.3,"meanMs":171.7,"samplesMs":[176.3,168.8,175.9,166.9,170.7]}]},{"schemaVersion":1,"suite":"levain-bench-1.0","version":"1.1.4","buildMode":"compile","runner":"windows-latest","recordedAt":"2026-12-04T04:37:58.798Z","iterations":5,"warmup":1,"catalogPackages":300,"artifacts":{"runtimeMode":"compile","runtimeBytes":92481995,"levainExeBytes":92481995},"metrics":[{"id":"startup","label":"Startup (`levain`)","supported":true,"medianMs":139.7,"minMs":136.8,"maxMs":159.1,"meanMs":142.9,"samplesMs":[140.8,139.7,138.3,136.8,159.1]},{"id":"catalog_list","label":"Catalog scan (`list`)","supported":true,"medianMs":187.8,"minMs":185.6,"maxMs":320.2,"meanMs":214.2,"samplesMs":[187.8,191.3,185.9,320.2,185.6]},{"id":"info_pkg","label":"Package info (`info bench-app-001`)","supported":true,"medianMs":181.9,"minMs":181.4,"maxMs":185.3,"meanMs":183,"samplesMs":[181.9,181.4,181.9,184.7,185.3]},{"id":"explain_pkg","label":"Playbook (`explain bench-stack`)","supported":true,"medianMs":183.4,"minMs":182,"maxMs":184,"meanMs":183.1,"samplesMs":[183.7,182.6,182,184,183.4]},{"id":"info_json","label":"JSON query (`info --json bench-app-001`)","supported":true,"medianMs":186.6,"minMs":183.3,"maxMs":192.8,"meanMs":187.1,"samplesMs":[183.3,192.8,186.6,185.8,187]},{"id":"activate_cmd","label":"Shell activate (`_activate-machine cmd`)","supported":true,"medianMs":149.4,"minMs":144.5,"maxMs":153.5,"meanMs":148.6,"samplesMs":[145.2,144.5,149.4,153.5,150.6]}]},{"schemaVersion":1,"suite":"levain-bench-1.0","version":"1.1.4","buildMode":"bundle","runner":"windows-latest","recordedAt":"2026-12-04T04:37:50.352Z","iterations":5,"warmup":1,"catalogPackages":300,"artifacts":{"runtimeMode":"bundle","runtimeBytes":99530486,"denoExeBytes":98081568,"bundleJsBytes":1448918},"metrics":[{"id":"startup","label":"Startup (`levain`)","supported":true,"medianMs":130.1,"minMs":127.1,"maxMs":163.9,"meanMs":136.5,"samplesMs":[163.9,129.7,130.1,127.1,131.8]},{"id":"catalog_list","label":"Catalog scan (`list`)","supported":true,"medianMs":172.6,"minMs":169.1,"maxMs":183.2,"meanMs":175.4,"samplesMs":[172.6,171.3,180.9,169.1,183.2]},{"id":"info_pkg","label":"Package info (`info bench-app-001`)","supported":true,"medianMs":169.3,"minMs":161,"maxMs":243.4,"meanMs":182.8,"samplesMs":[172.8,169.3,167.3,161,243.4]},{"id":"explain_pkg","label":"Playbook (`explain bench-stack`)","supported":true,"medianMs":171.5,"minMs":167.1,"maxMs":214.2,"meanMs":178.9,"samplesMs":[214.2,173.7,167.8,171.5,167.1]},{"id":"info_json","label":"JSON query (`info --json bench-app-001`)","supported":true,"medianMs":166,"minMs":162.4,"maxMs":171.1,"meanMs":166.5,"samplesMs":[165.2,166,171.1,167.7,162.4]},{"id":"activate_cmd","label":"Shell activate (`_activate-machine cmd`)","supported":true,"medianMs":135.8,"minMs":133.1,"maxMs":138.7,"meanMs":136.1,"samplesMs":[135.8,138.7,133.1,136.9,135.8]}]}]}</script>
   <script>
     (function () {
       const dataEl = document.getElementById("benchmark-history-data");
