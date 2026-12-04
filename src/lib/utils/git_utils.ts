@@ -8,6 +8,24 @@ import { Timer } from "../timer.ts";
 import ConsoleFeedback from "./console_feedback.ts";
 import t from "../i18n.ts";
 
+export interface GitUpdateOptions {
+  /**
+   * Treat `workingDir` as a Levain-managed read-only mirror: discard any local
+   * divergence, uncommitted edits, or untracked files so the working tree matches
+   * `FETCH_HEAD` exactly (handles `git push --force` / rebased remote branches).
+   */
+  discardLocalChanges?: boolean;
+  /**
+   * Fetch with `--depth 1` to keep managed mirror clones lightweight even after
+   * remote history rewrites.
+   */
+  shallow?: boolean;
+  /**
+   * Fallback branch name when the local clone has no upstream and is in detached HEAD.
+   */
+  branch?: string;
+}
+
 export default class GitUtils {
   static readonly GIT_REG_EXP = /(?<url>.*\.git)(:?#(?<branch>.+))?$/;
   static readonly GITHUB_REG_EXP = /^(git@.*:|https:\/\/.*\/)(?<user>[^/]+)\/(?<repo>[^.]+)\.git$/;
@@ -100,9 +118,10 @@ export default class GitUtils {
     this.feedback.reset(`# GIT - CLONE - ${JSON.stringify(gitPath)} => ${dst} (${timer.humanize()})`);
   }
 
-  private async updateIfNeeded(workingDir: string): Promise<boolean> {
+  private async updateIfNeeded(workingDir: string, options: GitUpdateOptions = {}): Promise<boolean> {
     let remoteName: string;
     let branchName: string;
+    let isDetached = false;
 
     try {
       const upstream = (
@@ -128,6 +147,29 @@ export default class GitUtils {
         )
       ).trim();
 
+      if (!branchName && options.discardLocalChanges) {
+        if (options.branch) {
+          branchName = options.branch;
+          isDetached = true;
+        } else {
+          try {
+            const originHead = (
+              await OsUtils.runAndLog(
+                [this.gitCmd, "symbolic-ref", "--short", "refs/remotes/origin/HEAD"],
+                workingDir,
+              )
+            ).trim();
+            const slashIndex = originHead.indexOf("/");
+            if (slashIndex >= 0) {
+              branchName = originHead.substring(slashIndex + 1);
+              isDetached = true;
+            }
+          } catch {
+            // No origin/HEAD symbolic ref available; fall through to NonRetryableGitError
+          }
+        }
+      }
+
       if (!branchName) {
         throw new NonRetryableGitError(t("lib.utils.git_utils.no_current_branch", { workingDir }));
       }
@@ -143,11 +185,47 @@ export default class GitUtils {
         "fetch",
         "--quiet",
         "--no-tags",
+        ...(options.shallow ? ["--depth", "1"] : []),
         remoteName,
         branchName,
       ],
       workingDir,
     );
+
+    if (options.discardLocalChanges) {
+      const shas = (
+        await OsUtils.runAndLog(
+          [this.gitCmd, "rev-parse", "HEAD", "FETCH_HEAD"],
+          workingDir,
+        )
+      ).trim();
+      const [headSha, fetchHeadSha] = shas.split(/\s+/);
+
+      if (!isDetached && headSha && headSha === fetchHeadSha) {
+        return false;
+      }
+
+      log.debug(t("lib.utils.git_utils.syncing", { workingDir, remoteName, branchName }));
+
+      if (isDetached) {
+        await OsUtils.runAndLog(
+          [this.gitCmd, "checkout", "-B", branchName, "FETCH_HEAD"],
+          workingDir,
+        );
+      } else {
+        await OsUtils.runAndLog(
+          [this.gitCmd, "reset", "--hard", "FETCH_HEAD"],
+          workingDir,
+        );
+      }
+
+      await OsUtils.runAndLog(
+        [this.gitCmd, "clean", "-fd"],
+        workingDir,
+      );
+
+      return true;
+    }
 
     const counts = (
       await OsUtils.runAndLog(
@@ -182,7 +260,7 @@ export default class GitUtils {
     throw new NonRetryableGitError(t("lib.utils.git_utils.branched_diverged", { workingDir, remoteName, branchName }));
   }
 
-  async update(workingDir: string) {
+  async update(workingDir: string, options: GitUpdateOptions = {}) {
     log.debug(`# GIT - UPDATE - ${workingDir}`);
 
     const timer = new Timer();
@@ -197,7 +275,7 @@ export default class GitUtils {
       }
 
       try {
-        const updated = await this.updateIfNeeded(workingDir);
+        const updated = await this.updateIfNeeded(workingDir, options);
         clearInterval(tick);
         if (updated) {
           log.debug(

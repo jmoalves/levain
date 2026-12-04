@@ -79,7 +79,12 @@ export class GitRepository extends AbstractRepository {
     if (existsSync(this.localDir)) {
       if (this.forceRefresh || !this.isWithinUpdateTtl()) {
         try {
-          await this.gitUtils.update(this.localDir);
+          const branch = GitUtils.parseGitPath(this.rootUrl)?.branch;
+          await this.gitUtils.update(this.localDir, {
+            discardLocalChanges: true,
+            shallow: true,
+            branch,
+          });
         } catch (error) {
           log.info(`Ignoring GIT error and moving on. Error:${error}`);
         }
