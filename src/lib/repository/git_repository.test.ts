@@ -5,6 +5,7 @@ import * as path from "@std/path";
 import { stub } from "@std/testing/mock";
 import { GitRepository } from "./git_repository.ts";
 import GitUtils from "../utils/git_utils.ts";
+import OsUtils from "../os/os_utils.ts";
 import LevainAsserts from "../test/levain_asserts.ts";
 import TestHelper from "../test/test_helper.ts";
 
@@ -158,4 +159,46 @@ Deno.test("GitRepository throws before init, handles stale TTL, ignores update e
   } finally {
     failingUpdateStub.restore();
   }
+});
+
+Deno.test("GitRepository updates cleanly after remote git push --force on a tracked branch (#239)", async () => {
+  const root = TestHelper.getNewTempDir();
+  const remote = path.join(root, "recipes.git");
+  const work = path.join(root, "work");
+  const remoteUrl = `${path.toFileUrl(remote).href}#beta`;
+
+  await OsUtils.runAndLog(["git", "init", "--bare", "--initial-branch=beta", remote]);
+  await OsUtils.runAndLog(["git", "clone", remote, work]);
+  await OsUtils.runAndLog(["git", "config", "user.email", "test@example.org"], work);
+  await OsUtils.runAndLog(["git", "config", "user.name", "Test"], work);
+
+  await Deno.mkdir(path.join(work, "recipes"), { recursive: true });
+  await Deno.writeTextFile(path.join(work, "recipes", "alpha.levain.yaml"), "version: 1.0.0\n");
+  await Deno.writeTextFile(path.join(work, "recipes", "legacy.levain.yaml"), "version: 1.0.0\n");
+  await OsUtils.runAndLog(["git", "add", "."], work);
+  await OsUtils.runAndLog(["git", "commit", "-m", "initial recipes"], work);
+  await OsUtils.runAndLog(["git", "push", "-u", "origin", "beta"], work);
+
+  const config = TestHelper.getConfig();
+  const repo1 = new GitRepository(config, remoteUrl);
+  await repo1.init();
+  assertEquals(repo1.resolvePackage("alpha")?.version?.versionNumber, "1.0.0");
+  assertEquals(repo1.resolvePackage("legacy")?.version?.versionNumber, "1.0.0");
+  assertEquals(repo1.resolvePackage("gamma"), undefined);
+
+  // Rewrite history on remote (amend + force push) removing legacy and adding gamma
+  await Deno.writeTextFile(path.join(work, "recipes", "alpha.levain.yaml"), "version: 2.0.0\n");
+  await Deno.remove(path.join(work, "recipes", "legacy.levain.yaml"));
+  await Deno.writeTextFile(path.join(work, "recipes", "gamma.levain.yaml"), "version: 1.0.0\n");
+  await OsUtils.runAndLog(["git", "add", "-A"], work);
+  await OsUtils.runAndLog(["git", "commit", "--amend", "-m", "rebased recipes"], work);
+  await OsUtils.runAndLog(["git", "push", "--force"], work);
+
+  // Simulate a subsequent Levain invocation (fresh Config pointing to the same levainHome) with forceRefresh
+  const config2 = TestHelper.getConfig({ levainHome: config.configPaths.levainHome });
+  const repo2 = new GitRepository(config2, remoteUrl, false, true);
+  await repo2.init();
+  assertEquals(repo2.resolvePackage("alpha")?.version?.versionNumber, "2.0.0");
+  assertEquals(repo2.resolvePackage("legacy"), undefined);
+  assertEquals(repo2.resolvePackage("gamma")?.version?.versionNumber, "1.0.0");
 });

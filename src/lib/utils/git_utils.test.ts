@@ -1,4 +1,5 @@
 import { assert, assertEquals, assertMatch, assertRejects, assertThrows } from "@std/assert";
+import { existsSync } from "@std/fs";
 import { stub } from "@std/testing/mock";
 import * as path from "@std/path";
 
@@ -588,4 +589,116 @@ Deno.test("GitUtils.update fast-forwards when remote advances and handles invali
   } finally {
     lstatStub.restore();
   }
+});
+
+Deno.test("GitUtils.update with discardLocalChanges syncs force-pushed, reset, dirty, and detached mirror clones", async () => {
+  const root = TestHelper.getNewTempDir();
+  const remote = path.join(root, "remote.git");
+  const remoteUrl = path.toFileUrl(remote).href;
+  const work = path.join(root, "work");
+  const mirror = path.join(root, "mirror");
+
+  await OsUtils.runAndLog(["git", "init", "--bare", "--initial-branch=beta", remote]);
+  await OsUtils.runAndLog(["git", "clone", remote, work]);
+  await OsUtils.runAndLog(["git", "config", "user.email", "test@example.org"], work);
+  await OsUtils.runAndLog(["git", "config", "user.name", "Test"], work);
+
+  // Commit 1
+  await Deno.writeTextFile(path.join(work, "a.txt"), "v1\n");
+  await OsUtils.runAndLog(["git", "add", "."], work);
+  await OsUtils.runAndLog(["git", "commit", "-m", "c1"], work);
+  await OsUtils.runAndLog(["git", "push", "-u", "origin", "beta"], work);
+
+  // Commit 2
+  await Deno.writeTextFile(path.join(work, "b.txt"), "v2\n");
+  await OsUtils.runAndLog(["git", "add", "."], work);
+  await OsUtils.runAndLog(["git", "commit", "-m", "c2"], work);
+  await OsUtils.runAndLog(["git", "push"], work);
+
+  // Shallow mirror clone via file:// URL (exercises real --depth 1 behavior)
+  const gitUtils = new GitUtils();
+  await gitUtils.clone(`${remoteUrl}#beta`, mirror, true);
+  assertEquals((await Deno.readTextFile(path.join(mirror, "b.txt"))).trim(), "v2");
+
+  // 1. Up-to-date check uses exactly 3 git subprocesses (rev-parse @{u}, fetch, rev-parse HEAD FETCH_HEAD)
+  const origRunAndLog = OsUtils.runAndLog.bind(OsUtils);
+  const upToDateCalls: (string | string[])[] = [];
+  const spyRun = stub(OsUtils, "runAndLog", (cmd: string | string[], cwd?: string) => {
+    upToDateCalls.push(cmd);
+    return origRunAndLog(cmd, cwd);
+  });
+  try {
+    await gitUtils.update(mirror, { discardLocalChanges: true, shallow: true, branch: "beta" });
+    assertEquals(upToDateCalls.length, 3);
+  } finally {
+    spyRun.restore();
+  }
+
+  // 2. Dirty local edits + untracked file + remote amend & force-push
+  await Deno.writeTextFile(path.join(mirror, "a.txt"), "dirty-local-edit\n");
+  await Deno.writeTextFile(path.join(mirror, "untracked.txt"), "junk\n");
+
+  await Deno.writeTextFile(path.join(work, "b.txt"), "v2-rebased\n");
+  await Deno.writeTextFile(path.join(work, "c.txt"), "v3\n");
+  await OsUtils.runAndLog(["git", "add", "."], work);
+  await OsUtils.runAndLog(["git", "commit", "--amend", "-m", "c2-rebased"], work);
+  await OsUtils.runAndLog(["git", "push", "--force"], work);
+
+  await gitUtils.update(mirror, { discardLocalChanges: true, shallow: true, branch: "beta" });
+  assertEquals((await Deno.readTextFile(path.join(mirror, "a.txt"))).trim(), "v1");
+  assertEquals((await Deno.readTextFile(path.join(mirror, "b.txt"))).trim(), "v2-rebased");
+  assertEquals((await Deno.readTextFile(path.join(mirror, "c.txt"))).trim(), "v3");
+  assertEquals(existsSync(path.join(mirror, "untracked.txt")), false);
+
+  // 3. Remote force-reset back to commit 1 (mirror appears "ahead" of remote)
+  await OsUtils.runAndLog(["git", "reset", "--hard", "HEAD~1"], work);
+  await OsUtils.runAndLog(["git", "push", "--force"], work);
+
+  await gitUtils.update(mirror, { discardLocalChanges: true, shallow: true, branch: "beta" });
+  assertEquals((await Deno.readTextFile(path.join(mirror, "a.txt"))).trim(), "v1");
+  assertEquals(existsSync(path.join(mirror, "b.txt")), false);
+  assertEquals(existsSync(path.join(mirror, "c.txt")), false);
+
+  // 4. Local accidental commit in mirror is discarded when syncing with remote
+  await OsUtils.runAndLog(["git", "config", "user.email", "test@example.org"], mirror);
+  await OsUtils.runAndLog(["git", "config", "user.name", "Test"], mirror);
+  await Deno.writeTextFile(path.join(mirror, "local-only.txt"), "local\n");
+  await OsUtils.runAndLog(["git", "add", "."], mirror);
+  await OsUtils.runAndLog(["git", "commit", "-m", "accidental local commit"], mirror);
+
+  await gitUtils.update(mirror, { discardLocalChanges: true, shallow: true, branch: "beta" });
+  assertEquals(existsSync(path.join(mirror, "local-only.txt")), false);
+
+  // 5. Detached HEAD recovers using explicit branch option
+  await OsUtils.runAndLog(["git", "checkout", "--detach", "HEAD"], mirror);
+  await Deno.writeTextFile(path.join(work, "d.txt"), "v4\n");
+  await OsUtils.runAndLog(["git", "add", "."], work);
+  await OsUtils.runAndLog(["git", "commit", "-m", "c4"], work);
+  await OsUtils.runAndLog(["git", "push"], work);
+
+  await gitUtils.update(mirror, { discardLocalChanges: true, shallow: true, branch: "beta" });
+  assertEquals((await Deno.readTextFile(path.join(mirror, "d.txt"))).trim(), "v4");
+  const currentBranch = (await OsUtils.runAndLog(["git", "branch", "--show-current"], mirror)).trim();
+  assertEquals(currentBranch, "beta");
+
+  // 6. Detached HEAD without explicit branch recovers via refs/remotes/origin/HEAD
+  await OsUtils.runAndLog(["git", "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/beta"], mirror);
+  await OsUtils.runAndLog(["git", "checkout", "--detach", "HEAD"], mirror);
+  await Deno.writeTextFile(path.join(work, "e.txt"), "v5\n");
+  await OsUtils.runAndLog(["git", "add", "."], work);
+  await OsUtils.runAndLog(["git", "commit", "-m", "c5"], work);
+  await OsUtils.runAndLog(["git", "push"], work);
+
+  await gitUtils.update(mirror, { discardLocalChanges: true, shallow: true });
+  assertEquals((await Deno.readTextFile(path.join(mirror, "e.txt"))).trim(), "v5");
+  const recoveredBranch = (await OsUtils.runAndLog(["git", "branch", "--show-current"], mirror)).trim();
+  assertEquals(recoveredBranch, "beta");
+
+  // 7. Detached HEAD with neither explicit branch nor origin/HEAD still fails as non-retryable
+  await OsUtils.runAndLog(["git", "symbolic-ref", "-d", "refs/remotes/origin/HEAD"], mirror);
+  await OsUtils.runAndLog(["git", "checkout", "--detach", "HEAD"], mirror);
+  await assertRejects(
+    () => gitUtils.update(mirror, { discardLocalChanges: true, shallow: true }),
+    Error,
+  );
 });
