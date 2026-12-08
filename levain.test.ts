@@ -184,6 +184,12 @@ Deno.test("should prompt Hit ENTER when --wait-after-end is set in interactive t
     assertEquals(levain.error, false);
     assertEquals(promptCalls, 1);
 
+    // --levain-upgrade keeps console logging active even when legacy v0 wrappers forward explain/info --json
+    const upgradeLevain = new Levain();
+    const upgradeLogger = await upgradeLevain.runLevinWithLog(["--levain-upgrade", "explain"]);
+    assertEquals(upgradeLevain.error, false);
+    await upgradeLogger?.close();
+
     // Unexpected error during prepareLogs falls into catch when this.logger is still undefined
     const levain2 = new Levain();
     let prepCalls = 0;

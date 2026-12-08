@@ -1,6 +1,7 @@
 import { assertEquals, assertRejects, assertThrows } from "@std/assert";
 import * as path from "node:path";
 import {
+  buildSanitizedChildEnv,
   captureUserState,
   countOccurrences,
   createDefaultMigrationDeps,
@@ -139,6 +140,14 @@ Deno.test("verify-migration - argument parsing and text helpers", () => {
   assertEquals(pubOpts.targetVersion, "1.1.4");
   assertEquals(pubOpts.compiledSourceDir, undefined);
 
+  const pubSpaceOpts = parseMigrationVerifyArgs([
+    "--work-dir",
+    "/tmp/mig-work",
+    "--target-version",
+    "1.1.4",
+  ]);
+  assertEquals(pubSpaceOpts.targetVersion, "1.1.4");
+
   const eqSrcOpts = parseMigrationVerifyArgs([
     "--work-dir=/tmp/mig",
     "--compiled-dir=/tmp/c",
@@ -217,7 +226,9 @@ Deno.test("verify-migration - captureUserState, restoreUserState, and full migra
 
   // Pre-existing user files before migration runs
   fs.writeTextFile(bashrc, "# original bashrc\n");
+  fs.writeTextFile(path.join(home, "levain.config.json"), '{"repos":[]}\n');
   fs.mkdirRecursive(path.join(temp, "levain"));
+  fs.mkdirRecursive(path.join(temp, "levain", "levain-1.1.5"));
 
   // Populate compiled & bundled source build trees
   for (const [dir, isBundle] of [[compileSrc, false], [bundleSrc, true]] as const) {
@@ -517,6 +528,102 @@ Deno.test("verify-migration - captureUserState, restoreUserState, and full migra
     Error,
     "Published install.ps1 failed",
   );
+
+  // Additional error-path coverage: source install failure, release zip staging failure, and missing bash profile assertion
+  await assertRejects(
+    () =>
+      verifyWindowsMigration(
+        {
+          workDir: path.join(workDir, "err-src"),
+          baseVersion: "0.93.1",
+          compiledSourceDir: compileSrc,
+          bundledSourceDir: bundleSrc,
+          repository: "jmoalves/levain",
+          repo: "https://example.org/levain-pkgs.git",
+          testPackage: "jq",
+        },
+        {
+          ...deps,
+          runProcess: (cmd, args, env) => {
+            if (cmd === "cmd.exe" && args.includes("levain")) {
+              return Promise.resolve({ code: 1, stdout: "", stderr: "source install failed" });
+            }
+            return deps.runProcess(cmd, args, env);
+          },
+        },
+      ),
+    Error,
+    "Source target install (compile) failed",
+  );
+
+  await assertRejects(
+    () =>
+      verifyWindowsMigration(
+        {
+          workDir: path.join(workDir, "err-zip"),
+          baseVersion: "0.93.1",
+          targetVersion: "1.1.4",
+          repository: "jmoalves/levain",
+          repo: "https://example.org/levain-pkgs.git",
+          testPackage: "jq",
+        },
+        {
+          ...deps,
+          runProcess: (cmd, args, env) => {
+            if (cmd === "powershell.exe" && args.join(" ").includes("MIG_ZIP_URL")) {
+              return Promise.resolve({ code: 1, stdout: "", stderr: "sha mismatch" });
+            }
+            return deps.runProcess(cmd, args, env);
+          },
+        },
+      ),
+    Error,
+    "Failed to download/verify/stage release zip",
+  );
+
+  await assertRejects(
+    () =>
+      verifyWindowsMigration(
+        {
+          workDir: path.join(workDir, "err-bash"),
+          baseVersion: "0.93.1",
+          compiledSourceDir: compileSrc,
+          bundledSourceDir: bundleSrc,
+          repository: "jmoalves/levain",
+          repo: "https://example.org/levain-pkgs.git",
+          testPackage: "jq",
+        },
+        {
+          ...deps,
+          pathExists: (p, k) => {
+            if (p.endsWith(".bashrc") || p.endsWith(".bash_profile") || p.endsWith(".profile")) {
+              return false;
+            }
+            return fs.pathExists(p, k);
+          },
+        },
+      ),
+    Error,
+    "MIGRATION ASSERTION FAILED",
+  );
+});
+
+Deno.test("verify-migration - buildSanitizedChildEnv strips PSModulePath for powershell.exe", () => {
+  const prevPsModulePath = Deno.env.get("PSModulePath");
+  Deno.env.set("PSModulePath", "/fake/pwsh7/modules");
+  try {
+    const psEnv = buildSanitizedChildEnv("powershell.exe", { EXTRA_VAR: "ok" });
+    assertEquals(psEnv.clearEnv, true);
+    assertEquals(psEnv.env?.EXTRA_VAR, "ok");
+    const hasPsModulePath = Object.keys(psEnv.env ?? {}).some((k) => k.toLowerCase() === "psmodulepath");
+    assertEquals(hasPsModulePath, false);
+
+    const cmdEnv = buildSanitizedChildEnv("cmd.exe");
+    assertEquals(cmdEnv.clearEnv, false);
+  } finally {
+    if (prevPsModulePath === undefined) Deno.env.delete("PSModulePath");
+    else Deno.env.set("PSModulePath", prevPsModulePath);
+  }
 });
 
 Deno.test("verify-migration - createDefaultMigrationDeps exercises real filesystem and process helpers", async () => {

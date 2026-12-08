@@ -1191,7 +1191,7 @@ function copyDirSyncRecursive(srcDir: string, dstDir: string): void {
   }
 }
 
-function buildSanitizedChildEnv(
+export function buildSanitizedChildEnv(
   cmd: string,
   extraEnv?: Record<string, string>,
 ): { clearEnv: boolean; env?: Record<string, string> } {

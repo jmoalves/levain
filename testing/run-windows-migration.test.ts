@@ -1,9 +1,11 @@
 import { assertEquals, assertStringIncludes, assertThrows } from "@std/assert";
+import { stub } from "@std/testing/mock";
 import {
   buildRemoteMigrationCleanupCommand,
   buildRemoteMigrationCmdScript,
   DEFAULT_BASE_VERSION,
   DEFAULT_MIGRATION_PACKAGE,
+  main,
   MIGRATION_VERIFY_SCRIPT,
   parseMigrationArgs,
   runWindowsMigration,
@@ -151,10 +153,11 @@ Deno.test("run-windows-migration - buildRemoteMigrationCmdScript & cleanup", () 
     remoteDir: "levain-mig-2",
     remoteVerifyScript: "levain-mig-2-verify.ts",
     remoteGetDenoScript: "levain-mig-2-get-deno.cmd",
-    opts: parseMigrationArgs(["--target-version", "1.1.4"]),
+    opts: parseMigrationArgs(["--target-version", "1.1.4", "--repo", "https://example.org/pkgs.git?ref=main"]),
   });
   assertStringIncludes(targetVerScript, "levain-mig-2-get-deno.cmd");
   assertStringIncludes(targetVerScript, '--target-version "1.1.4"');
+  assertStringIncludes(targetVerScript, '"https://example.org/pkgs.git?ref=main"');
 
   const cleanup = buildRemoteMigrationCleanupCommand(["a.cmd", "b.tar.gz"], "levain-mig-1");
   assertStringIncludes(cleanup, 'rmdir /s /q "levain-mig-1"');
@@ -256,4 +259,22 @@ Deno.test("run-windows-migration - runWindowsMigration SSH, skip, and local mode
       assertEquals(failRes, { status: "failed", exitCode: 5 });
     }
   });
+});
+
+Deno.test("run-windows-migration - main skips cleanly when SSH env vars are unset", async () => {
+  const exitCodes: number[] = [];
+  const envStub = stub(Deno.env, "get", () => undefined);
+  const exitStub = stub(Deno, "exit", (code?: number): never => {
+    exitCodes.push(code ?? 0);
+    return undefined as never;
+  });
+  const logStub = stub(console, "log", () => {});
+  try {
+    await main();
+    assertEquals(exitCodes, [0]);
+  } finally {
+    logStub.restore();
+    exitStub.restore();
+    envStub.restore();
+  }
 });
