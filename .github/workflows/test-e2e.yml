@@ -346,12 +346,20 @@ jobs:
             $benchArgs += @("--version", $expectedVer)
             $zipAssetName = if ($buildMode -eq "bundle") { "levain-bundle-windows-x86_64.zip" } else { "levain-windows-x86_64.zip" }
             try {
-              $zipBytes = gh api "repos/$($env:REPOSITORY)/releases/tags/v$expectedVer" --jq ".assets[] | select(.name == \"$zipAssetName\") | .size" 2>$null
-              if ($zipBytes -and $zipBytes.Trim() -match '^[0-9]+$') {
-                $benchArgs += @("--release-zip-bytes", $zipBytes.Trim())
+              $releaseRaw = gh api "repos/$($env:REPOSITORY)/releases/tags/v$expectedVer"
+              if ($LASTEXITCODE -eq 0 -and $releaseRaw) {
+                $releaseObj = ($releaseRaw -join "`n") | ConvertFrom-Json
+                $zipAsset = @($releaseObj.assets) | Where-Object { $_.name -eq $zipAssetName } | Select-Object -First 1
+                if ($zipAsset -and $null -ne $zipAsset.size -and "$($zipAsset.size)" -match '^[0-9]+$' -and [int64]$zipAsset.size -gt 0) {
+                  $benchArgs += @("--release-zip-bytes", "$($zipAsset.size)")
+                } else {
+                  Write-Output "Note: release v$expectedVer asset '$zipAssetName' size not found"
+                }
+              } else {
+                Write-Output "Note: gh api returned exit code $LASTEXITCODE querying release v$expectedVer ($zipAssetName)"
               }
             } catch {
-              Write-Output "Note: could not query release zip size for v$expectedVer ($zipAssetName)"
+              Write-Output "Note: could not query release zip size for v$expectedVer ($zipAssetName): $($_.Exception.Message)"
             }
           }
 

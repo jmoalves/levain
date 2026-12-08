@@ -19,6 +19,7 @@ jobs:
     permissions:
       contents: write
       pull-requests: write
+      actions: write
 
     steps:
       - name: Validate release branch and denoVersion
@@ -244,12 +245,22 @@ jobs:
           BASE_BRANCH: ${{ github.ref_name }}
           LEVAIN_VERSION: ${{ env.RELEASE_VERSION }}
           NEXT_VERSION: ${{ env.NEXT_VERSION }}
+          INPUT_DENO_VERSION: ${{ github.event.inputs.denoVersion }}
         run: |
           gh pr create \
             --base="${BASE_BRANCH}" \
             --head="release/v${LEVAIN_VERSION}" \
             --title="chore(release): bump version to ${NEXT_VERSION}" \
             --body="Automated version bump after publishing pre-release \`v${LEVAIN_VERSION}\`."
+          # Dispatch Unit tests explicitly (workflow_dispatch is allowed for GITHUB_TOKEN with
+          # actions:write) so required checks run without manual approval on bot-opened PRs.
+          dispatch_args=(--ref "release/v${LEVAIN_VERSION}")
+          if [ -n "${INPUT_DENO_VERSION}" ]; then
+            dispatch_args+=(-f "denoVersion=${INPUT_DENO_VERSION}")
+          fi
+          if ! gh workflow run test-unit.yml "${dispatch_args[@]}"; then
+            echo "::warning::Could not auto-dispatch test-unit.yml for release/v${LEVAIN_VERSION}; approve or re-run checks manually on the bump PR."
+          fi
 
     outputs:
       levainRelease: ${{ env.RELEASE_VERSION }}
