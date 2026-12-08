@@ -351,7 +351,8 @@
       "artifacts": {
         "runtimeMode": "compile",
         "runtimeBytes": 92481995,
-        "levainExeBytes": 92481995
+        "levainExeBytes": 92481995,
+        "releaseZipBytes": 92251753
       },
       "metrics": [
         {
@@ -466,7 +467,8 @@
         "runtimeMode": "bundle",
         "runtimeBytes": 99530486,
         "denoExeBytes": 98081568,
-        "bundleJsBytes": 1448918
+        "bundleJsBytes": 1448918,
+        "releaseZipBytes": 99406865
       },
       "metrics": [
         {
@@ -580,7 +582,8 @@
       "artifacts": {
         "runtimeMode": "compile",
         "runtimeBytes": 92488886,
-        "levainExeBytes": 92488886
+        "levainExeBytes": 92488886,
+        "releaseZipBytes": 92252800
       },
       "metrics": [
         {
@@ -695,7 +698,8 @@
         "runtimeMode": "bundle",
         "runtimeBytes": 99532783,
         "denoExeBytes": 98081568,
-        "bundleJsBytes": 1451215
+        "bundleJsBytes": 1451215,
+        "releaseZipBytes": 99407389
       },
       "metrics": [
         {
