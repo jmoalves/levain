@@ -224,3 +224,21 @@ Deno.test("cli_parser should reject unknown commands, unknown options, and inval
     CliValidationError,
   );
 });
+
+Deno.test("cli_parser should recover gracefully during --levain-upgrade when legacy v0 wrappers forward invalid or help args", async () => {
+  const legacyCases = [
+    ["--levainHome=C:\\Users\\dev\\levain\\..", "--levain-upgrade", "clone"],
+    ["--levainHome", "/opt/levain", "--levain-upgrade", "--legacyCustomVar=123", "install", "jdk"],
+    ["--levainHome=/opt/levain", "--levain-upgrade", "--addRepo", "https://example.org/r.git", "lis"],
+    ["--levainHome=/opt/levain", "--levain-upgrade", "--wait-after-end", "list", "--help", "--", "-extra"],
+  ];
+
+  for (const args of legacyCases) {
+    const res = await parseCliArgs(args);
+    assertEquals(res.kind, "run");
+    if (res.kind === "run") {
+      assertEquals(res.myArgs["levain-upgrade"], true);
+      assert(Array.isArray(res.myArgs.levainHome) && res.myArgs.levainHome.length === 1);
+    }
+  }
+});

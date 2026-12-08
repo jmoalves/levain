@@ -87,8 +87,8 @@ export default class LevainCli {
     // First parameter is the command
     const cmd: string = getCmdFromArgs();
 
-    // Ask for user_info
-    if (cmd === "install") {
+    // Ask for user_info (skip during --levain-upgrade when legacy v0 wrappers forward `%*`)
+    if (cmd === "install" && !myArgs["levain-upgrade"]) {
       const userInfoUtil = new UserInfoUtil();
       await measurePhase("userInfo", () => userInfoUtil.askUserInfo(config, myArgs));
     }
@@ -119,8 +119,9 @@ export default class LevainCli {
     let instanceLock: InstanceLock | undefined;
     try {
       if (needsLock) {
-        instanceLock = await measurePhase("instanceLock", () =>
-          InstanceLock.acquire(config.configPaths.levainLockPath, { command: lockCommand })
+        instanceLock = await measurePhase(
+          "instanceLock",
+          () => InstanceLock.acquire(config.configPaths.levainLockPath, { command: lockCommand }),
         );
       }
 
@@ -138,10 +139,9 @@ export default class LevainCli {
           config.repositoryManager.init({
             extraRepos: myArgs.addRepo,
             tempRepos: myArgs.tempRepo,
-            forceRefresh: cmd === "update",
-            installedOnly: isActivateCmd || isExplainFullUninstall,
-          })
-        );
+            forceRefresh: cmd === "update" && !myArgs["levain-upgrade"],
+            installedOnly: !myArgs["levain-upgrade"] && (isActivateCmd || isExplainFullUninstall),
+          }));
       }
 
       // Sanitize user PATH only for locked mutating commands (shell and activatePre sanitize inside Shell.installPackages)

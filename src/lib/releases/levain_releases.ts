@@ -11,6 +11,7 @@ import OsUtils from "../os/os_utils.ts";
 import LevainVersion from "../../levain_version.ts";
 import VersionNumber from "../utils/version_number.ts";
 import GeneralPaths from "../paths/general_paths.ts";
+import LevainPaths from "../paths/levain_paths.ts";
 import FileCache from "../fs/file_cache.ts";
 import { InstanceLock } from "../fs/instance_lock.ts";
 import { ExtractorFactory } from "../extract/extractor_factory.ts";
@@ -86,7 +87,7 @@ export default class LevainReleases {
     });
   }
 
-  async levainZipUrl(version?: VersionNumber): Promise<string> {
+  async levainZipUrl(version?: VersionNumber, bundled: boolean = LevainPaths.isBundled): Promise<string> {
     version = version || await this.latestVersion();
 
     if (!version) {
@@ -99,7 +100,8 @@ export default class LevainReleases {
     }
 
     const platform = LevainReleases.releaseAssetPlatform();
-    return `${this.downloadUrl}/${versionPath}/levain-${versionPath}-${platform}.zip`;
+    const assetPrefix = bundled ? "levain-bundle" : "levain";
+    return `${this.downloadUrl}/${versionPath}/${assetPrefix}-${versionPath}-${platform}.zip`;
   }
 
   static resetCache() {

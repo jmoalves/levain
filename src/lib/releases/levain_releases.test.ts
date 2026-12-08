@@ -10,6 +10,7 @@ import DateUtils from "../utils/date_utils.ts";
 import HttpUtils from "../utils/http_utils.ts";
 import FileCache from "../fs/file_cache.ts";
 import OsUtils from "../os/os_utils.ts";
+import LevainPaths from "../paths/levain_paths.ts";
 import { ExtractorFactory } from "../extract/extractor_factory.ts";
 import type { Extractor } from "../extract/extractor.ts";
 import TestHelper from "../test/test_helper.ts";
@@ -260,12 +261,20 @@ Deno.test("LevainReleases should resolve repository from LEVAIN_REPOSITORY, vali
   assertEquals(LevainReleases.releaseAssetPlatform("darwin", "aarch64"), "darwin-aarch64");
 
   assertThrows(() => LevainReleases.resolveRepository("invalid slug"), Error, "Invalid Levain release repository slug");
-  assertThrows(() => LevainReleases.resolveRepository("https://evil.example/a/b"), Error, "Invalid Levain release repository slug");
+  assertThrows(
+    () => LevainReleases.resolveRepository("https://evil.example/a/b"),
+    Error,
+    "Invalid Levain release repository slug",
+  );
   assertThrows(() => LevainReleases.resolveRepository("../evil"), Error, "Invalid Levain release repository slug");
   assertThrows(() => LevainReleases.resolveRepository("org/.."), Error, "Invalid Levain release repository slug");
 
   const config = TestHelper.getConfig();
-  const envStub = stub(Deno.env, "get", (key: string) => (key === "LEVAIN_REPOSITORY" ? "custom-org/levain-fork" : undefined));
+  const envStub = stub(
+    Deno.env,
+    "get",
+    (key: string) => (key === "LEVAIN_REPOSITORY" ? "custom-org/levain-fork" : undefined),
+  );
   try {
     assertEquals(LevainReleases.resolveRepository(), "custom-org/levain-fork");
     const releases = new LevainReleases(config);
@@ -274,8 +283,95 @@ Deno.test("LevainReleases should resolve repository from LEVAIN_REPOSITORY, vali
       url,
       `https://github.com/custom-org/levain-fork/releases/download/v1.1.0/levain-v1.1.0-${Deno.build.os}-${Deno.build.arch}.zip`,
     );
+    const bundledUrl = await releases.levainZipUrl(new VersionNumber("1.1.0"), true);
+    assertEquals(
+      bundledUrl,
+      `https://github.com/custom-org/levain-fork/releases/download/v1.1.0/levain-bundle-v1.1.0-${Deno.build.os}-${Deno.build.arch}.zip`,
+    );
   } finally {
     envStub.restore();
+  }
+});
+
+Deno.test("LevainReleases.prepareNewRelease downloads levain-bundle zip when running in bundled mode", async () => {
+  LevainReleases.resetCache();
+  const tempDir = TestHelper.getNewTempDir();
+  const releasesDir = path.join(tempDir, "releases");
+  const fakeBundleZip = path.join(tempDir, "levain-bundle-v1.1.5-windows-x86_64.zip");
+  await Deno.writeTextFile(fakeBundleZip, "valid-bundled-release-zip-bytes");
+  const expectedSha = await LevainReleases.computeFileSha256(fakeBundleZip);
+
+  const requestedUrls: string[] = [];
+  const getStub = stub(
+    HttpUtils,
+    "get",
+    (url: string) => {
+      requestedUrls.push(url);
+      if (url.endsWith("/latest")) {
+        return Promise.resolve(new Response(JSON.stringify({ tag_name: "v1.1.5" }), { status: 200 }));
+      }
+      if (url.endsWith(`levain-bundle-v1.1.5-${Deno.build.os}-${Deno.build.arch}.zip.sha256`)) {
+        return Promise.resolve(
+          new Response(`${expectedSha}  levain-bundle-v1.1.5-${Deno.build.os}-${Deno.build.arch}.zip\n`, {
+            status: 200,
+          }),
+        );
+      }
+      return Promise.resolve(new Response("unexpected url: " + url, { status: 500 }));
+    },
+  );
+  const cachedUrls: string[] = [];
+  const cacheStub = stub(FileCache.prototype, "get", (src) => {
+    cachedUrls.push(String(src));
+    return Promise.resolve(fakeBundleZip);
+  });
+  const origIsBundled = Object.getOwnPropertyDescriptor(LevainPaths, "isBundled");
+  Object.defineProperty(LevainPaths, "isBundled", {
+    get: () => true,
+    configurable: true,
+  });
+  const extractorStub = stub(
+    ExtractorFactory.prototype,
+    "createExtractor",
+    () =>
+      ({
+        extract: async (_strip: boolean, _src: string, dst: string) => {
+          const outDir = path.join(dst, "levain-1.1.5");
+          await Deno.mkdir(outDir, { recursive: true });
+          await Deno.writeTextFile(path.join(outDir, "levain.cmd"), "@echo new bundle");
+          await Deno.writeTextFile(path.join(outDir, "levain.sh"), "#!/bin/bash\n");
+        },
+      }) as unknown as Extractor,
+  );
+  const exitCodes: number[] = [];
+  const exitStub = stub(Deno, "exit", (code?: number): never => {
+    exitCodes.push(code ?? 0);
+    return undefined as never;
+  });
+
+  try {
+    const releases = new LevainReleases(TestHelper.getConfig());
+    await releases.prepareNewRelease(releasesDir);
+
+    assertEquals(cachedUrls, [
+      `https://github.com/jmoalves/levain/releases/download/v1.1.5/levain-bundle-v1.1.5-${Deno.build.os}-${Deno.build.arch}.zip`,
+    ]);
+    assert(
+      requestedUrls.some((u) =>
+        u.endsWith(`/v1.1.5/levain-bundle-v1.1.5-${Deno.build.os}-${Deno.build.arch}.zip.sha256`)
+      ),
+    );
+    assertEquals(Deno.readTextFileSync(path.join(releasesDir, "upgrade-target.txt")).trim(), "levain-1.1.5");
+    assertEquals(exitCodes, [42]);
+  } finally {
+    exitStub.restore();
+    extractorStub.restore();
+    if (origIsBundled) {
+      Object.defineProperty(LevainPaths, "isBundled", origIsBundled);
+    }
+    cacheStub.restore();
+    getStub.restore();
+    LevainReleases.resetCache();
   }
 });
 

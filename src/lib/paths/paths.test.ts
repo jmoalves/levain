@@ -35,6 +35,12 @@ Deno.test("LevainPaths should resolve project root, recipes dir, and levain reci
     LevainPaths.resolveRootFile(execPath, sourceUrl, false),
     path.resolve("/opt/levain/levain.ts"),
   );
+
+  assertFalse(LevainPaths.isBundled);
+  assertFalse(LevainPaths.isBundledFile(execPath, true));
+  assertFalse(LevainPaths.isBundledFile(bundlePath, true));
+  assertFalse(LevainPaths.isBundledFile(path.resolve("/opt/levain/levain.ts"), false));
+  assert(LevainPaths.isBundledFile(bundlePath, false));
 });
 
 Deno.test("ConfigPaths should resolve standard directories purely without creating them on disk", () => {
