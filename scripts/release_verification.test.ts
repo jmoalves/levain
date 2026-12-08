@@ -11,7 +11,9 @@ Deno.test("renderVerificationSection renders default pending table and linked pa
   const pending = renderVerificationSection();
   assertStringIncludes(pending, "## Verification");
   assertStringIncludes(pending, "⏳ Pending");
-  assertStringIncludes(pending, "Manual pre-promotion validation");
+  assertStringIncludes(pending, "test:migration:windows");
+  assertStringIncludes(pending, "Corporate network & canary rollout");
+  assertStringIncludes(pending, "Manual pre-promotion canary validation");
 
   const stamped = renderVerificationSection({
     releaseBuildStatus: "passed",
@@ -21,11 +23,14 @@ Deno.test("renderVerificationSection renders default pending table and linked pa
     e2eBundleUrl: "https://example.org/custom-e2e",
     clientStatus: "passed",
     clientNote: "Validated on Windows 11 Client (0 Defender detections)",
+    canaryStatus: "passed",
+    canaryNote: "Canary approved across corporate workstations",
   });
   assertStringIncludes(stamped, "| ✅ Passed | [Release workflow #12345](https://github.com/jmoalves/levain/actions/runs/12345) |");
   assertStringIncludes(stamped, "| ✅ Passed | [Test - e2e (compile) #12345](https://github.com/jmoalves/levain/actions/runs/12345) |");
   assertStringIncludes(stamped, "| ❌ Failed | [Test - e2e (bundle)](https://example.org/custom-e2e) |");
   assertStringIncludes(stamped, "| ✅ Passed | Validated on Windows 11 Client (0 Defender detections) |");
+  assertStringIncludes(stamped, "| ✅ Passed | Canary approved across corporate workstations |");
 });
 
 Deno.test("upsertVerificationSection inserts before Full Changelog, replaces idempotently, and handles body without Full Changelog", () => {
@@ -91,15 +96,20 @@ Deno.test("parseVerificationCliArgs and runVerificationCli handle all flags, out
       "--e2e-bundle-url",
       "https://github.com/jmoalves/levain/actions/runs/779",
       "--client-status",
-      "pending",
+      "passed",
       "--client-note",
-      "Awaiting client smoke",
+      "Clean client migration + E2E passed",
+      "--canary-status",
+      "pending",
+      "--canary-note",
+      "Awaiting corporate canary",
     ]);
 
     assertEquals(await Deno.readTextFile(outFile), updated);
     assertStringIncludes(updated, "[Test - e2e (compile) #778]");
     assertStringIncludes(updated, "[Test - e2e (bundle) #779]");
-    assertStringIncludes(updated, "Awaiting client smoke");
+    assertStringIncludes(updated, "Clean client migration + E2E passed");
+    assertStringIncludes(updated, "Awaiting corporate canary");
 
     // Without --output returns updated string without writing a separate file
     const direct = runVerificationCli(["--body-file", inFile, "--release-build-status", "pending"]);
@@ -121,11 +131,12 @@ Deno.test("parseVerificationCliArgs and runVerificationCli handle all flags, out
     assertStringIncludes(withPerf, "**Full Changelog:**");
 
     // --perf-only preserves existing Verification rows and updates Performance Snapshot idempotently
-    await Deno.writeTextFile(inFile, withPerf.replace("Awaiting client smoke", "Custom client note"));
+    await Deno.writeTextFile(inFile, withPerf.replace("Manual pre-promotion canary validation", "Custom canary note"));
     await Deno.writeTextFile(perfFile, "### Performance Snapshot (`windows-latest`)\n\n| Benchmark | Median |\n| :--- | :---: |\n| Startup | **95 ms** |\n");
     const perfOnlyUpdated = runVerificationCli(["--body-file", inFile, "--perf-md-file", perfFile, "--perf-only"]);
     assertEquals(perfOnlyUpdated.match(/### Performance Snapshot/g)?.length, 1);
     assertStringIncludes(perfOnlyUpdated, "**95 ms**");
+    assertStringIncludes(perfOnlyUpdated, "Custom canary note");
     assertStringIncludes(perfOnlyUpdated, "## Verification");
 
     // upsertPerformanceSection promotes to H2 when ## Verification is absent (e.g. legacy v0.93.1)
