@@ -16,7 +16,7 @@ Levain is a declarative development environment installer and shell manager powe
 Install the latest release to `$HOME\levain` using `install.ps1`:
 
 ```powershell
-iwr https://github.com/jmoalves/levain/releases/latest/download/install.ps1 | iex
+iwr https://github.com/jmoalves/levain/releases/latest/download/install.ps1 -UseBasicParsing | iex
 ```
 
 You can combine optional PowerShell variables before piping to `iex`:
@@ -26,14 +26,22 @@ You can combine optional PowerShell variables before piping to `iex`:
 | `$levainHome` | Custom installation directory | `$levainHome="C:\dev-env"` |
 | `$levainRepo` | Custom recipes repository (default: [`jmoalves/levain-pkgs`](https://github.com/jmoalves/levain-pkgs)) | `$levainRepo="https://git.example.org/team/levain-pkgs.git"` |
 | `$levainUrlBase` | Mirror / proxy base URL for Levain releases | `$levainUrlBase="https://mirror.example.org/github-proxy/jmoalves/levain"` |
-| `$levainVersion` | Pin a specific Levain release | `$levainVersion="1.1.0"` |
+| `$levainVersion` | Pin a specific Levain release | `$levainVersion="1.1.5"` |
+| `$levainBundle` | Install official signed `deno.exe` + `levain.bundle.js` instead of `levain.exe` (useful if endpoint security blocks compiled binaries) | `$levainBundle="true"` |
+| `$levainProxy` | HTTP proxy for downloading Levain archives (uses default Windows credentials unless `$levainProxyUseDefaultCredentials="false"`) | `$levainProxy="http://proxy.example.org:8080"` |
 | `$levainHeadless` | Non-interactive install (for CI or automation) | `$levainHeadless="true"` |
 
-Example combining a custom home directory and recipe catalog:
+Example combining a custom home directory and recipe catalog (if upgrading over an existing custom installation via `install.ps1`, pass the same `$levainHome` / `$levainRepo` values again):
 
 ```powershell
-$levainHome="C:\dev-env"; $levainRepo="https://git.example.org/team/levain-pkgs.git"; iwr https://github.com/jmoalves/levain/releases/latest/download/install.ps1 | iex
+$levainHome="C:\dev-env"; $levainRepo="https://git.example.org/team/levain-pkgs.git"; iwr https://github.com/jmoalves/levain/releases/latest/download/install.ps1 -UseBasicParsing | iex
 ```
+
+> **Windows PowerShell `ExecutionPolicy` note:** Installing Levain places `levain.ps1` alongside `levain.cmd` and registers a hook in your PowerShell `$PROFILE` so `levain activate` can update the current PowerShell session. On fresh Windows 10/11 client installations where the default execution policy is `Restricted` (which blocks `.ps1` scripts, including bare `levain` in PowerShell), enable local user scripts once with:
+> ```powershell
+> Set-ExecutionPolicy RemoteSigned -Scope CurrentUser
+> ```
+> *(If corporate policy enforces `AllSigned`, invoke `levain.cmd ...` explicitly in PowerShell, or use `cmd.exe` / Git Bash.)*
 
 ---
 
@@ -71,7 +79,7 @@ levain actions copy                  # Inspect recipe actions and their usage sy
 ## Platform Support & Branches
 
 - **Platforms:** Windows (`x86_64`) is the primary target and ships as a single compiled `levain.exe` wrapped by `levain.cmd`, `levain.ps1`, and `levain.sh`. macOS and Linux support is part of the core architecture (`levain.sh` + OS-scoped recipe blocks `cmd.<stage>.{posix,windows,linux,darwin}`).
-- **`master`:** Active **Levain v1 (Deno 2)** codebase (stabilizing toward `v1.1.0`).
+- **`master`:** Active **Levain v1 (Deno 2)** codebase.
 - **`v0.x`:** Maintenance branch for legacy **Levain v0 (Deno 1.46.3)** hotfixes.
 
 ---

@@ -24,6 +24,20 @@ export default class LevainPaths {
     return LevainPaths.resolveRootFile(Deno.execPath(), import.meta.url, Deno.build.standalone);
   }
 
+  static isBundledFile(
+    rootFile: string = LevainPaths.levainRootFile,
+    isStandalone: boolean = Deno.build.standalone,
+  ): boolean {
+    if (isStandalone) {
+      return false;
+    }
+    return path.basename(rootFile).toLowerCase() === "levain.bundle.js";
+  }
+
+  static get isBundled(): boolean {
+    return LevainPaths.isBundledFile(LevainPaths.levainRootFile, Deno.build.standalone);
+  }
+
   static get levainRootDir(): string {
     return path.dirname(LevainPaths.levainRootFile);
   }
@@ -39,5 +53,4 @@ export default class LevainPaths {
   static get levainRecipePath(): string {
     return path.resolve(LevainPaths.levainRecipesDir, "levain.levain.yaml");
   }
-
 }

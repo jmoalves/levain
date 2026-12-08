@@ -10,7 +10,6 @@ import CliUtil from "./src/lib/cli_util.ts";
 import LevainCli from "./src/levain_cli.ts";
 
 export default class Levain {
-
   logFiles: string[] = [];
   timer = new Timer();
   logger: ConsoleAndFileLogger | undefined;
@@ -69,7 +68,8 @@ export default class Levain {
       }
 
       const shouldWaitAfterEnd = Boolean(
-        this.myArgs?.["wait-after-end"] || (this.error && this.myArgs?.["levain-upgrade"]),
+        this.myArgs?.["wait-after-end"] ||
+          (this.error && (this.myArgs?.["levain-upgrade"] || cmdArgs.includes("--levain-upgrade"))),
       );
       if (!CliUtil.testMode && Deno.stdin.isTerminal() && Deno.stdout.isTerminal() && shouldWaitAfterEnd) {
         console.log("");
@@ -86,7 +86,13 @@ export default class Levain {
     const infoArgs: string[] = myArgs?._?.[0] === "info" ? myArgs._.slice(1) : [];
     const infoDoubleDash = infoArgs.indexOf("--");
     const isInfoJson = (infoDoubleDash === -1 ? infoArgs : infoArgs.slice(0, infoDoubleDash)).includes("--json");
-    const consoleMode = isActivateCmd ? true : (isExplain || isInfoJson) ? "errors-only" : false;
+    const consoleMode = myArgs?.["levain-upgrade"]
+      ? false
+      : isActivateCmd
+      ? true
+      : (isExplain || isInfoJson)
+      ? "errors-only"
+      : false;
     this.logFiles = this.getLogFiles(myArgs["add-log"], myArgs["add-log-dir"]);
     this.logger = await ConsoleAndFileLogger.setup(this.logFiles, consoleMode);
     this.logger.showLogFiles(this.logFiles);

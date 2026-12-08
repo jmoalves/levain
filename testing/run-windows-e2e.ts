@@ -63,7 +63,7 @@ export interface E2eRunnerOptions {
 const UNSAFE_CHARS_RE = /[\r\n\0"%\u2018-\u201B]/;
 const UNSAFE_REPO_CHARS_RE = /[\r\n\0"%&|<>^;`$'\u2018-\u201B\s]/;
 
-function assertSafeValue(value: string, flagName: string): string {
+export function assertSafeValue(value: string, flagName: string): string {
   const trimmed = value.trim();
   if (!trimmed || trimmed.startsWith("-")) {
     throw new Error(`Missing or invalid value for ${flagName}.`);
@@ -207,7 +207,9 @@ export function parseE2eArgs(
   }
 
   if (levainVersion && !/^[0-9]+\.[0-9]+\.[0-9]+$/.test(levainVersion)) {
-    throw new Error(`Invalid --levain-version '${levainVersion}'. Expected semver pattern major.minor.patch (e.g. 1.1.0).`);
+    throw new Error(
+      `Invalid --levain-version '${levainVersion}'. Expected semver pattern major.minor.patch (e.g. 1.1.0).`,
+    );
   }
 
   if (!/^[a-zA-Z0-9._-]+\/[a-zA-Z0-9._-]+$/.test(repository)) {
@@ -485,7 +487,11 @@ export async function runWindowsE2e(
         if (addRes.code !== 0) return { status: "failed", exitCode: addRes.code };
       }
 
-      const installPkgsRes = await deps.runCommand(installedLevain.cmd, [...baseExeArgs, "install", ...opts.packages], true);
+      const installPkgsRes = await deps.runCommand(
+        installedLevain.cmd,
+        [...baseExeArgs, "install", ...opts.packages],
+        true,
+      );
       if (installPkgsRes.code !== 0) return { status: "failed", exitCode: installPkgsRes.code };
 
       const updateRes = await deps.runCommand(installedLevain.cmd, [...baseExeArgs, "update"], true);

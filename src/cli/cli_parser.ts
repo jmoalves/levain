@@ -373,19 +373,84 @@ function localizeValidationError(err: ValidationError, cmdArgs: string[]): Valid
   return err;
 }
 
+const UPGRADE_VALUE_FLAGS = new Set([
+  "--levainHome",
+  "--levainCache",
+  "--addRepo",
+  "--tempRepo",
+  "--add-log",
+  "--add-log-dir",
+]);
+
+const UPGRADE_BOOLEAN_FLAGS = new Set([
+  "--levain-upgrade",
+  "--wait-after-end",
+  "--skip-levain-updates",
+  "--skip-auto-clean",
+]);
+
+/**
+ * Legacy v0.93.x `levain.cmd` launches `--levain-upgrade` forwarding raw `%*` user arguments
+ * (which may include typos, legacy v0 flags, incomplete subcommands like `clone`, or `--help`).
+ * Stripping unrelated tokens guarantees the in-flight upgrade still completes cleanly.
+ */
+function extractUpgradeFallbackArgs(cmdArgs: string[]): string[] {
+  const clean: string[] = ["--levain-upgrade"];
+  for (let i = 0; i < cmdArgs.length; i++) {
+    const arg = cmdArgs[i];
+    if (arg === "--") break;
+    if (arg === "--levain-upgrade") continue;
+    if (UPGRADE_BOOLEAN_FLAGS.has(arg)) {
+      clean.push(arg);
+      continue;
+    }
+    if (UPGRADE_VALUE_FLAGS.has(arg)) {
+      const next = cmdArgs[i + 1];
+      if (next !== undefined && !next.startsWith("-")) {
+        clean.push(arg, next);
+        i++;
+      }
+      continue;
+    }
+    const eqIdx = arg.indexOf("=");
+    if (eqIdx > 0) {
+      const key = arg.slice(0, eqIdx);
+      const val = arg.slice(eqIdx + 1);
+      if (UPGRADE_VALUE_FLAGS.has(key) && val.length > 0) {
+        clean.push(arg);
+      }
+    }
+  }
+  return clean;
+}
+
 export async function parseCliArgs(cmdArgs: string[] = []): Promise<ParsedCliResult> {
+  const isUpgradeMode = cmdArgs.includes("--levain-upgrade");
+  const hasHelpOrVersion = isUpgradeMode &&
+    cmdArgs.some((a) => a === "--help" || a === "-h" || a === "--version" || a === "-V");
+  const initialArgs = hasHelpOrVersion ? extractUpgradeFallbackArgs(cmdArgs) : cmdArgs;
+
   let dispatched: Record<string, any> | undefined;
-  const cli = createLevainCommand((myArgs) => {
-    dispatched = myArgs;
-  });
+  const runParse = async (argsToParse: string[]) => {
+    dispatched = undefined;
+    const cli = createLevainCommand((myArgs) => {
+      dispatched = myArgs;
+    });
+    await cli.parse(argsToParse);
+  };
 
   try {
-    await cli.parse(cmdArgs);
+    await runParse(initialArgs);
   } catch (err) {
     if (err instanceof ValidationError) {
-      throw localizeValidationError(err, cmdArgs);
+      if (isUpgradeMode) {
+        await runParse(extractUpgradeFallbackArgs(cmdArgs));
+      } else {
+        throw localizeValidationError(err, cmdArgs);
+      }
+    } else {
+      throw err;
     }
-    throw err;
   }
 
   if (!dispatched) {

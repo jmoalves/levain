@@ -124,6 +124,21 @@ deno task test:e2e:windows -- --local --packages git,jdk-21-ibm-latest,maven-lat
 deno task test:e2e:windows -- --local --build-mode bundle --packages git,jdk-21-ibm-latest,maven-latest
 ```
 
+### Running Windows Migration Tests Over SSH (`deno task test:migration:windows`)
+
+Using the same `LEVAIN_TEST_SSH_CONFIG` and `LEVAIN_TEST_HOST` contract (snapshotting and restoring user profile state automatically), `testing/run-windows-migration.ts` and `testing/e2e/verify-migration.ts` validate:
+1. Clean `1.1.x` installs (`compile` and `bundle`), re-install idempotency, and real Windows PowerShell `ExecutionPolicy` behavior (`Restricted` fallback vs. `RemoteSigned` `$PROFILE` loading without `-NoProfile` / `-ExecutionPolicy Bypass`).
+2. Over-the-top migration from `v0.93.1` to `1.1.x` (`compile` and `bundle`), verifying `.levain/backup`, `levain.config.json` & `.levain/registry` preservation, and absence of stale `build/levain.exe` when switching to `bundle`.
+3. In-tool self-upgrade handoffs (`v0.93.1` `:fnUpgrade` with forwarded `%*` arguments and `1.1.x` `upgrade-target.txt` `bundle` → `bundle` upgrades).
+
+```bash
+# Build current branch (compile + bundle) and run full v0.93.1 -> current migration matrix over SSH
+deno task test:migration:windows
+
+# Validate migration from v0.93.1 to a specific published release (e.g. 1.1.5)
+deno task test:migration:windows -- --target-version 1.1.5
+```
+
 ---
 
 ## 3. Windows Sandbox (Windows 10/11 Pro / Enterprise Only)

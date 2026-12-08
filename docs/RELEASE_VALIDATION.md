@@ -12,13 +12,14 @@ Confirm all automated checks are green before starting manual testing:
 
 - [ ] **`Unit tests` (`static-checks` + `unit-win`)** and Codecov checks are green on `master`.
 - [ ] *(Optional pre-tag check)* Trigger [`Test - e2e`](../.github/workflows/test-e2e.yml) via `workflow_dispatch` with `buildFromRef: true` (full catalog or a smoke subset like `git,jdk-21,maven`) to verify the compiled branch before tagging.
-- [ ] Trigger [`Create a new release`](../.github/workflows/release.yml) to publish the **Pre-release** `vX.Y.Z` and merge the automatic `-SNAPSHOT` version-bump PR.
-- [ ] Confirm the automatic [`Test - e2e`](../.github/workflows/test-e2e.yml) run triggered by `release: published` succeeded — including `testing/e2e/verify-e2e.ts` and all three Microsoft Security DevOps scans.
-- [ ] *(Optional — if you have a disposable Windows SSH host configured)* Run synthetic E2E against `levain-pkgs` and/or any external catalog:
+- [ ] Trigger [`Create a new release`](../.github/workflows/release.yml) to publish the **Pre-release** `vX.Y.Z`, confirm its built-in verification jobs (`install-win`, `e2e-compile`, `e2e-bundle`, MSDO scans, and `stamp-verification`) all pass, and merge the automatic `-SNAPSHOT` version-bump PR.
+- [ ] *(Optional — if you have a disposable Windows SSH host configured)* Run synthetic E2E and migration checks against `levain-pkgs` and/or any external catalog:
   ```bash
   deno task test:e2e:windows -- --levain-version X.Y.Z
+  deno task test:e2e:windows -- --levain-version X.Y.Z --build-mode bundle
+  deno task test:migration:windows -- --target-version X.Y.Z
   ```
-  See [`testing/WINDOWS.md`](../testing/WINDOWS.md) for `--repo`, `--packages`, and `--verify` options.
+  See [`testing/WINDOWS.md`](../testing/WINDOWS.md) for `--from-source`, `--repo`, `--packages`, and `--verify` options.
 
 ---
 
@@ -42,7 +43,7 @@ Open a standard Windows PowerShell terminal and run:
 
 ```powershell
 $levainVersion = "X.Y.Z"
-iwr "https://github.com/jmoalves/levain/releases/download/v$levainVersion/install.ps1" | iex
+iwr "https://github.com/jmoalves/levain/releases/download/v$levainVersion/install.ps1" -UseBasicParsing | iex
 ```
 
 Verify:
@@ -68,7 +69,8 @@ levain install git jdk-21 maven
 
 Verify across **fresh terminals** (to confirm `activateInit` hooks loaded automatically):
 
-- [ ] **PowerShell (fresh window):**
+- [ ] **PowerShell (fresh window, real `$PROFILE` without `-NoProfile` / `-ExecutionPolicy Bypass`):**
+  - On fresh Windows 10/11 client machines, check `Get-ExecutionPolicy -List`: when all scopes are `Undefined` (effective `Restricted`), confirm `Set-ExecutionPolicy RemoteSigned -Scope CurrentUser` allows `$PROFILE` to load cleanly without startup errors and `(Get-Command levain).CommandType` reports `Function`.
   ```powershell
   levain activate git jdk-21 maven
   $env:LEVAIN_CURRENT
@@ -100,10 +102,17 @@ Verify across **fresh terminals** (to confirm `activateInit` hooks loaded automa
   Prompt updates, variables are set, and tools execute cleanly. *(If `levain` is not yet hooked in `~/.bashrc`, run `source "$HOME/levain/levain/levain.sh" activate git jdk-21 maven` and confirm `~/.bashrc` received the `# >>> levain initialize >>>` block.)*
 - [ ] **Interactive `levain shell`:** run `levain shell git jdk-21`, verify `java -version` works inside the opened shell, and `exit` returns cleanly.
 
-### 3.3 `levain update` & Self-Upgrade Readiness
+### 3.3 `levain update`, Migration (`v0.93.1` → `v1.1.x`) & Self-Upgrade Readiness
 
 - [ ] Run `levain update` (no arguments) — completes cleanly with `✓` for already up-to-date packages and noticeable fast-path behavior.
-- [ ] *(Optional — upgrade path from `v0.x`)* If validating an upgrade from `v0.93.1` on an existing workstation, confirm `levain.config.json` repositories and installed `.levain\registry` entries are preserved and `levain info --verbose` reports the upgraded version cleanly.
+- [ ] **Over-the-top upgrade from `v0.93.1` (`compile` and `bundle`):** on a `v0.93.1` installation with installed packages and custom entries in `levain.config.json`, run `install.ps1` for `vX.Y.Z` (if the existing machine uses a custom `$levainHome` or `$levainRepo`, pass those variables again before running `install.ps1`):
+  - Previous `%levainHome%\levain` is backed up under `.levain\backup\bkp-*\levain`;
+  - `~/levain.config.json` repositories and `.levain\registry\*.levain.yaml` entries are preserved;
+  - When migrating to `$levainBundle = "true"`, confirm no stale `build\levain.exe` remains in `%levainHome%\levain\build\`;
+  - Re-running `install.ps1` a second time does not duplicate `$PROFILE`, `.bashrc`/`.bash_profile`, `HKCU\Software\Microsoft\Command Processor\AutoRun`, or `HKCU\Environment\Path` entries.
+- [ ] **In-tool self-upgrade (`v0.93.1` → `vX.Y.Z` and `bundle` → `bundle`):**
+  - Before promoting `Latest`, run `deno task test:migration:windows` (exercises `v0.93.1` `:fnUpgrade` `%*` argument forwarding and `1.1.x` `upgrade-target.txt` bundle handoff).
+  - Note: legacy `v0.93.1` `levain.cmd` invokes the upgrade command without quotes around `%TEMP%` / `%myPath%`; users on `v0.93.1` whose `%USERPROFILE%` contains spaces should upgrade once via `install.ps1` (fixed in `v1.1.x` wrappers).
 
 ### 3.4 Special-Character Credentials & Log Redaction
 
@@ -174,12 +183,19 @@ If you maintain external or internal recipe repositories:
 | Special-character password & log redaction | [ ] Pass | |
 | 2-terminal concurrency (`InstanceLock`) | [ ] Pass | |
 | `explain` + `explain --uninstall` cleanup | [ ] Pass | |
+| Migration (`v0.93.1` → `vX.Y.Z` over-the-top + self-upgrade + `bundle`) | [ ] Pass | |
 
 **Only after every item passes:**
 
 1. Open the Pre-release `vX.Y.Z` in **GitHub Releases → Edit**.
 2. Uncheck **Set as a pre-release** and check **Set as the latest release**.
-3. Save and verify the default one-liner on a clean shell:
-   ```powershell
-   iwr https://github.com/jmoalves/levain/releases/latest/download/install.ps1 | iex
-   ```
+3. Immediately run a **post-promotion canary** on two clean sessions:
+   - Fresh install: `iwr https://github.com/jmoalves/levain/releases/latest/download/install.ps1 -UseBasicParsing | iex`
+   - Existing `v0.93.1` workstation/VM: run `levain list`, accept the update prompt, and confirm the `Levain Upgrade` window upgrades cleanly to `vX.Y.Z`.
+4. **Emergency rollback (if any regression or Defender false positive appears after promotion):**
+   - Revert `Latest` in under a minute:
+     ```bash
+     gh release edit vX.Y.Z --prerelease
+     gh release edit v0.93.1 --latest
+     ```
+   - `v0.93.1` clients immediately stop offering the upgrade, and clients already on `vX.Y.Z` will **not** downgrade-loop (`needsUpdate` only triggers when `latest` is strictly newer).
