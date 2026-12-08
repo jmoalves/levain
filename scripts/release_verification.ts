@@ -20,6 +20,8 @@ export interface VerificationSectionInput {
   e2eBundleUrl?: string;
   clientStatus?: VerificationStatus;
   clientNote?: string;
+  canaryStatus?: VerificationStatus;
+  canaryNote?: string;
   perfMarkdown?: string;
 }
 
@@ -51,6 +53,7 @@ export function renderVerificationSection(input: VerificationSectionInput = {}):
   const compileStatus = input.e2eCompileStatus ?? "pending";
   const bundleStatus = input.e2eBundleStatus ?? "pending";
   const clientStatus = input.clientStatus ?? "pending";
+  const canaryStatus = input.canaryStatus ?? "pending";
 
   const releaseEvidence = formatEvidence(
     input.releaseRunUrl,
@@ -68,7 +71,9 @@ export function renderVerificationSection(input: VerificationSectionInput = {}):
     "Automated in `release.yml` / `test-e2e.yml`",
   );
   const clientEvidence = input.clientNote?.trim() ||
-    "Manual pre-promotion validation (see `docs/RELEASE_VALIDATION.md`)";
+    "`test:migration:windows` & `test:e2e:windows` (`compile` & `bundle`, see `docs/RELEASE_VALIDATION.md`)";
+  const canaryEvidence = input.canaryNote?.trim() ||
+    "Manual pre-promotion canary validation across corporate workstations (see `docs/RELEASE_VALIDATION.md`)";
 
   const rows = [
     "## Verification",
@@ -77,7 +82,8 @@ export function renderVerificationSection(input: VerificationSectionInput = {}):
     `| Release build, SHA-256 checksums, \`install-win\` (\`bundle\` -> \`compile\`) & Microsoft Security DevOps | ${STATUS_BADGE[releaseStatus]} | ${releaseEvidence} |`,
     `| E2E Windows (\`windows-latest\`) — \`compile\` (\`levain.exe\`) + Defender scan + \`levain-pkgs\` + \`activate\` (PowerShell/CMD/Git Bash) + \`InstanceLock\` | ${STATUS_BADGE[compileStatus]} | ${compileEvidence} |`,
     `| E2E Windows (\`windows-latest\`) — \`bundle\` (\`deno.exe\` + \`levain.bundle.js\`) + Defender scan + \`levain-pkgs\` + \`activate\` + \`InstanceLock\` | ${STATUS_BADGE[bundleStatus]} | ${bundleEvidence} |`,
-    `| Clean Windows Client (\`pt-BR\`, Real-Time Windows Defender active) — \`compile\` & \`bundle\` | ${STATUS_BADGE[clientStatus]} | ${clientEvidence} |`,
+    `| Clean Windows Client (\`pt-BR\`, Real-Time Windows Defender active) — \`compile\` & \`bundle\` migration + full E2E | ${STATUS_BADGE[clientStatus]} | ${clientEvidence} |`,
+    `| Corporate network & canary rollout (EDR/proxy/external catalogs) | ${STATUS_BADGE[canaryStatus]} | ${canaryEvidence} |`,
   ];
 
   const perfBlock = input.perfMarkdown?.trim();
@@ -197,6 +203,12 @@ export function parseVerificationCliArgs(args: string[]): VerificationCliArgs {
         break;
       case "--client-note":
         input.clientNote = takeValue(arg, i++);
+        break;
+      case "--canary-status":
+        input.canaryStatus = parseStatus(takeValue(arg, i++), arg);
+        break;
+      case "--canary-note":
+        input.canaryNote = takeValue(arg, i++);
         break;
       default:
         throw new Error(`Unknown argument: ${arg}`);
