@@ -74,6 +74,126 @@ levain actions copy                  # Inspect recipe actions and their usage sy
 | `levain clone [--dirs] <url>` | Clone a Git repository and open its configured Levain shell. |
 | `levain clean [--all] [--deep]` | Clean old backups, temporary files, logs, or download cache. |
 
+### Integrated terminals on Windows
+
+Windows Terminal and the VS Code integrated terminal host ordinary shells; Levain must be initialized in the shell
+that runs inside them. Install Levain, then open a fresh terminal in your project's directory (containing
+`.levain.yaml`) and run `levain activate`. Alternatively, specify packages, for example
+`levain activate git jdk-21`. Activation prepares the packages and changes the **current terminal's** environment;
+it does not change the editor, other terminals, or their parent processes.
+
+The examples below use Windows PowerShell (`powershell.exe`). Levain's installer normally initializes it
+automatically. If `levain activate` reports missing shell integration, run the following in the same kind of
+PowerShell terminal you intend to use, then close and reopen that terminal:
+
+```powershell
+levain _activate-machine init --powershell --powershell-profile "$PROFILE"
+```
+
+This writes the Levain function to that host's current-user profile. Profiles may differ between Windows PowerShell,
+PowerShell 7, and terminal hosts; repeat the initialization in each host as needed. Ensure profiles are enabled
+(do not use `-NoProfile`) and permitted by your PowerShell execution policy. The function dot-sources the Levain
+wrapper so activation can update the current shell; invoking `levain.exe activate` directly cannot do that.
+
+To **automatically activate on startup**, use one of these optional profiles. Activation can install packages or
+prompt for updates, so use it only for projects and recipes you trust.
+
+**PowerShell — Windows Terminal:** Open Settings → Open JSON file and add an entry to `profiles.list`. Replace the
+project path with the directory containing `.levain.yaml` (keep the doubled backslashes in JSON), then open the
+new profile:
+
+```json
+{
+  "name": "Levain project",
+  "commandline": "powershell.exe -NoExit -Command \"levain activate\"",
+  "startingDirectory": "C:\\path\\to\\project"
+}
+```
+
+**PowerShell — VS Code:** In the project's workspace settings (`.vscode/settings.json`), add the following, then select
+**Terminal: Select Default Profile** → **Levain project** and open a new terminal:
+
+```json
+{
+  "terminal.integrated.cwd": "${workspaceFolder}",
+  "terminal.integrated.profiles.windows": {
+    "Levain project": {
+      "path": "powershell.exe",
+      "args": ["-NoExit", "-Command", "levain activate"]
+    }
+  }
+}
+```
+
+**Command Prompt (`cmd.exe`):** Initialize the CMD hook once from an initialized Levain shell, then open a fresh
+Command Prompt:
+
+```cmd
+levain _activate-machine init --cmd
+```
+
+In the new shell, run `levain activate` to activate manually. For startup activation, add a profile to Windows
+Terminal's `profiles.list` (set `startingDirectory` to the project folder):
+
+```json
+{
+  "name": "Levain project (Command Prompt)",
+  "commandline": "cmd.exe /K \"levain activate\"",
+  "startingDirectory": "C:\\path\\to\\project"
+}
+```
+
+In VS Code, add this profile to `.vscode/settings.json`, select it under **Terminal: Select Default Profile**, and
+open a new terminal:
+
+```json
+{
+  "terminal.integrated.profiles.windows": {
+    "Levain project (Command Prompt)": {
+      "path": "cmd.exe",
+      "args": ["/K", "levain activate"]
+    }
+  }
+}
+```
+
+**Git Bash:** Initialize its profile once, then open a fresh Git Bash terminal:
+
+```bash
+levain _activate-machine init --bash
+```
+
+Run `levain activate` there to activate manually. For automatic startup, the following Windows Terminal profile
+starts Git Bash, activates the project, and keeps the configured shell open. Adjust the Git for Windows path if
+needed, and set `startingDirectory` to the project folder:
+
+```json
+{
+  "name": "Levain project (Git Bash)",
+  "commandline": "\"C:\\Program Files\\Git\\bin\\bash.exe\" --login -i -c \"levain activate; exec bash -i\"",
+  "startingDirectory": "C:\\path\\to\\project"
+}
+```
+
+In VS Code, add the profile to `.vscode/settings.json`, adjust the Git for Windows path if needed, select it under
+**Terminal: Select Default Profile**, and open a new terminal:
+
+```json
+{
+  "terminal.integrated.profiles.windows": {
+    "Levain project (Git Bash)": {
+      "path": "C:\\Program Files\\Git\\bin\\bash.exe",
+      "args": ["--login", "-i", "-c", "levain activate; exec bash -i"]
+    }
+  }
+}
+```
+
+Open the folder containing `.levain.yaml` as the workspace (in a multi-root workspace, select the appropriate
+folder for the terminal). Verify activation with `$env:LEVAIN_CURRENT` in PowerShell, `echo %LEVAIN_CURRENT%` in
+Command Prompt, or `echo "$LEVAIN_CURRENT"` in Git Bash; run a project tool such as `java -version` if its JDK
+recipe is included. Each new terminal needs its own activation.
+
 ---
 
 ## Platform Support & Branches
