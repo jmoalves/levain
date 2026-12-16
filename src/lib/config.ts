@@ -41,6 +41,7 @@ export default class Config {
   private _autoUpdate: boolean | undefined;
   private _shellCheckForUpdate: boolean | undefined;
   private lastCfg?: ConfigPersistentAttributes;
+  private loadedLegacyConfigFile?: string;
 
   constructor(args: any = {}) {
     this.configPaths = new ConfigPaths("<unset>");
@@ -54,7 +55,12 @@ export default class Config {
     this.configHome(args);
 
     if (!loaded) {
-      this.load(this.configPaths.oldLevainConfigFile, Boolean(args["levainHome"])); // Backward compatibility
+      const legacyConfigFile = this.configPaths.oldLevainConfigFile;
+      if (this.load(legacyConfigFile, Boolean(args["levainHome"]))) { // Backward compatibility
+        // Force saveIfChanged() to migrate the legacy file into HomePaths.levainConfigFile
+        this.lastCfg = undefined;
+        this.loadedLegacyConfigFile = legacyConfigFile;
+      }
     }
 
     // If CLI --levainHome overrode the saved levainHome without an explicit --levainCache,
@@ -238,15 +244,22 @@ export default class Config {
     FileUtils.writeTextFileAtomicSync(fileName, JSON.stringify(cfg, null, 3));
     log.debug(`saved ${fileName}`);
 
-    try {
-      FileUtils.removeSync(this.configPaths.oldLevainConfigFile);
-      log.debug(`DEL ${this.configPaths.oldLevainConfigFile}`);
-    } catch (err) {
-      if (!isNotFoundFileError(err)) {
-        log.error(t("lib.config.errorReading", { filename: this.configPaths.oldLevainConfigFile }));
-        throw err;
+    const legacyFiles = new Set<string>([this.configPaths.oldLevainConfigFile]);
+    if (this.loadedLegacyConfigFile) {
+      legacyFiles.add(this.loadedLegacyConfigFile);
+    }
+    for (const legacyFile of legacyFiles) {
+      try {
+        FileUtils.removeSync(legacyFile);
+        log.debug(`DEL ${legacyFile}`);
+      } catch (err) {
+        if (!isNotFoundFileError(err)) {
+          log.error(t("lib.config.errorReading", { filename: legacyFile }));
+          throw err;
+        }
       }
     }
+    this.loadedLegacyConfigFile = undefined;
   }
 
   private buildCfg(): ConfigPersistentAttributes {

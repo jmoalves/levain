@@ -147,6 +147,7 @@ Deno.test("run-windows-migration - buildRemoteMigrationCmdScript & cleanup", () 
   });
   assertStringIncludes(fromSrcScript, "scripts\\levain-build.cmd target-compile");
   assertStringIncludes(fromSrcScript, "scripts\\levain-build.cmd --bundle target-bundle");
+  assertStringIncludes(fromSrcScript, '--install-script "%CD%\\install\\install.ps1"');
   assertStringIncludes(fromSrcScript, "verify-migration.ts");
 
   const targetVerScript = buildRemoteMigrationCmdScript({
@@ -235,6 +236,7 @@ Deno.test("run-windows-migration - runWindowsMigration SSH, skip, and local mode
     assertEquals(winRes, { status: "passed", exitCode: 0 });
     assertEquals(winCalls.length, 4); // devLevain, build compile, build bundle, deno run verify
     assertStringIncludes(winCalls[3].args.join(" "), MIGRATION_VERIFY_SCRIPT);
+    assertStringIncludes(winCalls[3].args.join(" "), "--install-script");
 
     // Local Windows --target-version + --keep-remote
     const { deps: winTargetDeps, calls: winTargetCalls } = makeFakeDeps({ os: "windows" });

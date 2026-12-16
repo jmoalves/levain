@@ -183,7 +183,7 @@ export function buildRemoteMigrationCmdScript(params: {
       `call scripts\\devLevain.cmd ${opts.denoVersion} || exit /b 1`,
       "call scripts\\levain-build.cmd target-compile || exit /b 1",
       "call scripts\\levain-build.cmd --bundle target-bundle || exit /b 1",
-      `bin\\deno.exe run --allow-all "testing\\e2e\\verify-migration.ts" --work-dir "%MIG_WORK_DIR%" --base-version "${opts.baseVersion}" --compiled-dir "%CD%\\target-compile" --bundled-dir "%CD%\\target-bundle" --repository "${opts.repository}" --repo ${quotedRepo} --package "${opts.testPackage}" || exit /b 1`,
+      `bin\\deno.exe run --allow-all "testing\\e2e\\verify-migration.ts" --work-dir "%MIG_WORK_DIR%" --base-version "${opts.baseVersion}" --compiled-dir "%CD%\\target-compile" --bundled-dir "%CD%\\target-bundle" --install-script "%CD%\\install\\install.ps1" --repository "${opts.repository}" --repo ${quotedRepo} --package "${opts.testPackage}" || exit /b 1`,
     );
   } else {
     lines.push(
@@ -252,7 +252,14 @@ export async function runWindowsMigration(
           true,
         );
         if (buildBundleRes.code !== 0) return { status: "failed", exitCode: buildBundleRes.code };
-        verifyArgs.push("--compiled-dir", compileDir, "--bundled-dir", bundleDir);
+        verifyArgs.push(
+          "--compiled-dir",
+          compileDir,
+          "--bundled-dir",
+          bundleDir,
+          "--install-script",
+          path.join("install", "install.ps1"),
+        );
       } else {
         verifyArgs.push("--target-version", opts.targetVersion!);
       }
