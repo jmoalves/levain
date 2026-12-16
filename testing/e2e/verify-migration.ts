@@ -16,7 +16,9 @@
  *  1. Clean install (`compile` & `bundle`), re-install idempotency (`$PROFILE`, Bash profile,
  *     CMD `AutoRun`, `HKCU\Environment\Path`), and real PowerShell `ExecutionPolicy` behavior
  *     (`Restricted` vs `RemoteSigned`) WITHOUT `-NoProfile` or `-ExecutionPolicy Bypass`.
- *  2. Over-the-top upgrade (`0.93.1` -> target `compile` and `0.93.1` -> target `bundle`),
+ *  2. Over-the-top upgrade (`0.93.1` -> target `compile`, `0.93.1` -> target `bundle`, and
+ *     zero-parameter `install.ps1` upgrade preserving custom `levainHome`, custom `repos`
+ *     without injecting `jmoalves/levain-pkgs.git`, `defaultPackage`, and `bundle` mode),
  *     verifying backup creation, `levain.config.json` & `.levain/registry` preservation,
  *     absence of stale `build/levain.exe` when switching to `bundle`, and shell activation.
  *  3. Self-upgrade handoff (`0.93.1` legacy `:fnUpgrade` forwarding `%*` including
@@ -32,9 +34,15 @@ export interface MigrationVerifyOptions {
   targetVersion?: string;
   compiledSourceDir?: string;
   bundledSourceDir?: string;
+  installScriptPath?: string;
   repository: string;
   repo: string;
   testPackage: string;
+}
+
+export interface LocalReleaseServer {
+  urlBase: string;
+  close: () => Promise<void>;
 }
 
 export interface ProcessResult {
@@ -54,6 +62,11 @@ export interface MigrationVerifyDeps {
   runProcess: (cmd: string, args: string[], env?: Record<string, string>) => Promise<ProcessResult>;
   homedir: () => string;
   tempdir: () => string;
+  startLocalReleaseServer?: (
+    workDir: string,
+    compiledSourceDir: string,
+    bundledSourceDir: string,
+  ) => Promise<LocalReleaseServer>;
   logger: { log: (...args: unknown[]) => void };
 }
 
@@ -108,6 +121,7 @@ export function parseMigrationVerifyArgs(args: string[]): MigrationVerifyOptions
   let targetVersion: string | undefined;
   let compiledSourceDir: string | undefined;
   let bundledSourceDir: string | undefined;
+  let installScriptPath: string | undefined;
   let repository = "jmoalves/levain";
   let repo = "https://github.com/jmoalves/levain-pkgs.git";
   let testPackage = "jq";
@@ -143,6 +157,10 @@ export function parseMigrationVerifyArgs(args: string[]): MigrationVerifyOptions
       bundledSourceDir = assertSafeArg(readNext("--bundled-dir"), "--bundled-dir");
     } else if (arg.startsWith("--bundled-dir=")) {
       bundledSourceDir = assertSafeArg(arg.slice("--bundled-dir=".length), "--bundled-dir");
+    } else if (arg === "--install-script") {
+      installScriptPath = assertSafeArg(readNext("--install-script"), "--install-script");
+    } else if (arg.startsWith("--install-script=")) {
+      installScriptPath = assertSafeArg(arg.slice("--install-script=".length), "--install-script");
     } else if (arg === "--repository") {
       repository = assertSafeArg(readNext("--repository"), "--repository");
     } else if (arg.startsWith("--repository=")) {
@@ -170,8 +188,8 @@ export function parseMigrationVerifyArgs(args: string[]): MigrationVerifyOptions
     if (!SEMVER_RE.test(targetVersion)) {
       throw new Error(`Invalid --target-version '${targetVersion}'. Expected major.minor.patch.`);
     }
-    if (compiledSourceDir || bundledSourceDir) {
-      throw new Error("Cannot combine --target-version with --compiled-dir / --bundled-dir.");
+    if (compiledSourceDir || bundledSourceDir || installScriptPath) {
+      throw new Error("Cannot combine --target-version with --compiled-dir / --bundled-dir / --install-script.");
     }
   } else if (!compiledSourceDir || !bundledSourceDir) {
     throw new Error("Provide either --target-version or both --compiled-dir and --bundled-dir.");
@@ -192,6 +210,7 @@ export function parseMigrationVerifyArgs(args: string[]): MigrationVerifyOptions
     targetVersion,
     compiledSourceDir: compiledSourceDir ? path.resolve(compiledSourceDir) : undefined,
     bundledSourceDir: bundledSourceDir ? path.resolve(bundledSourceDir) : undefined,
+    installScriptPath: installScriptPath ? path.resolve(installScriptPath) : undefined,
     repository,
     repo,
     testPackage,
@@ -448,6 +467,74 @@ async function installPublishedRelease(
   if (res.code !== 0) {
     throw new Error(
       `Published install.ps1 failed for v${params.version} (bundle=${params.bundle}, exit=${res.code}):\n${res.stdout}\n${res.stderr}`,
+    );
+  }
+}
+
+async function runUpgradeInstallPs1(
+  deps: MigrationVerifyDeps,
+  params: {
+    repository: string;
+    targetVersion?: string;
+    installScriptPath?: string;
+    localUrlBase?: string;
+    bundle?: boolean;
+  },
+): Promise<void> {
+  const psLines = [
+    "$ErrorActionPreference = 'Stop'",
+    "[Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12",
+    "$levainHeadless = 'true'",
+  ];
+  const env: Record<string, string> = {};
+
+  if (params.bundle !== undefined) {
+    psLines.push("$levainBundle = $env:MIG_BUNDLE");
+    env.MIG_BUNDLE = params.bundle ? "true" : "false";
+  }
+
+  if (params.targetVersion) {
+    psLines.push(
+      "$levainVersion = $env:MIG_VERSION",
+      "$levainRepository = $env:MIG_REPOSITORY",
+      "$tmp = Join-Path $env:TEMP ('levain-mig-install-' + [guid]::NewGuid().ToString('N') + '.ps1')",
+      "try { Invoke-WebRequest -Uri $env:MIG_URL -OutFile $tmp -UseBasicParsing; & $tmp } finally { Remove-Item -LiteralPath $tmp -Force -ErrorAction SilentlyContinue }",
+    );
+    env.MIG_VERSION = params.targetVersion;
+    env.MIG_REPOSITORY = params.repository;
+    env.MIG_URL = `https://github.com/${params.repository}/releases/download/v${params.targetVersion}/install.ps1`;
+  } else if (params.installScriptPath && params.localUrlBase) {
+    psLines.push(
+      "$levainUrlBase = $env:MIG_URL_BASE",
+      "& $env:MIG_INSTALL_SCRIPT",
+    );
+    env.MIG_URL_BASE = params.localUrlBase;
+    env.MIG_INSTALL_SCRIPT = params.installScriptPath;
+  } else {
+    throw new Error(
+      "Zero-parameter install.ps1 upgrade requires either targetVersion or installScriptPath + localUrlBase.",
+    );
+  }
+
+  const res = await deps.runProcess(
+    "powershell.exe",
+    [
+      "-NoProfile",
+      "-NonInteractive",
+      "-InputFormat",
+      "None",
+      "-ExecutionPolicy",
+      "Bypass",
+      "-Command",
+      psLines.join("; "),
+    ],
+    env,
+  );
+  if (res.code !== 0) {
+    throw new Error(
+      `Zero-parameter install.ps1 upgrade failed (bundle=${
+        String(params.bundle)
+      }, exit=${res.code}):\n${res.stdout}\n${res.stderr}`,
     );
   }
 }
@@ -1004,6 +1091,177 @@ export async function verifyWindowsMigration(
       logger,
     );
 
+    logger.log(
+      `\n=== SCENARIO 2C: Zero-parameter install.ps1 upgrade preserving custom levainHome, custom repos & bundle mode`,
+    );
+    resetUserConfigForScenario();
+    const zeroParamHome = path.join(opts.workDir, "home-zero-param-upgrade");
+    await installPublishedRelease(deps, {
+      repository: opts.repository,
+      version: opts.baseVersion,
+      levainHome: zeroParamHome,
+      repo: customRepoDir,
+      bundle: false,
+    });
+    const zeroParamDir = path.join(zeroParamHome, "levain");
+    const v0ZeroMarker = await deps.runProcess("cmd.exe", [
+      "/d",
+      "/c",
+      path.join(zeroParamDir, "levain.cmd"),
+      "--levainHome",
+      zeroParamHome,
+      "--skip-levain-updates",
+      "install",
+      "mig-marker",
+    ]);
+    assertOk(
+      v0ZeroMarker.code === 0,
+      `v${opts.baseVersion} installed custom-repo package 'mig-marker' into custom levainHome (exit=${v0ZeroMarker.code})`,
+      logger,
+    );
+
+    const userCfgPath = path.join(deps.homedir(), "levain.config.json");
+    const preZeroCfg = deps.pathExists(userCfgPath, "file")
+      ? JSON.parse(deps.readTextFile(userCfgPath)) as Record<string, unknown>
+      : { repos: [customRepoDir], levainHome: zeroParamHome };
+    preZeroCfg.defaultPackage = "mig-marker";
+    preZeroCfg.levainHome = zeroParamHome;
+    preZeroCfg.repos = [customRepoDir];
+    deps.writeTextFile(userCfgPath, JSON.stringify(preZeroCfg, null, 3));
+
+    const normalizeWinPath = (p: string) => p.replace(/[\\/]+/g, "\\").replace(/\\$/, "").toLowerCase();
+    const assertZeroParamConfigPreserved = (stageLabel: string) => {
+      const cfg = JSON.parse(deps.readTextFile(userCfgPath)) as {
+        levainHome?: string;
+        repos?: string[];
+        defaultPackage?: string;
+      };
+      assertOk(
+        Boolean(cfg.levainHome) && normalizeWinPath(cfg.levainHome!) === normalizeWinPath(zeroParamHome),
+        `${stageLabel}: preserved custom levainHome (${cfg.levainHome})`,
+        logger,
+      );
+      assertOk(
+        cfg.defaultPackage === "mig-marker",
+        `${stageLabel}: preserved defaultPackage='mig-marker'`,
+        logger,
+      );
+      const repos = Array.isArray(cfg.repos) ? cfg.repos : [];
+      assertOk(
+        repos.some((r) => normalizeWinPath(r) === normalizeWinPath(customRepoDir)) &&
+          !repos.some((r) => r.toLowerCase().includes("levain-pkgs.git")),
+        `${stageLabel}: preserved custom repo without injecting jmoalves/levain-pkgs.git (${JSON.stringify(repos)})`,
+        logger,
+      );
+      assertOk(
+        deps.pathExists(path.join(zeroParamHome, ".levain", "registry", "mig-marker.levain.yaml"), "file"),
+        `${stageLabel}: preserved installed package 'mig-marker' in .levain/registry`,
+        logger,
+      );
+    };
+
+    const localServer = (!opts.targetVersion && opts.installScriptPath && opts.compiledSourceDir &&
+        opts.bundledSourceDir && deps.startLocalReleaseServer)
+      ? await deps.startLocalReleaseServer(opts.workDir, opts.compiledSourceDir, opts.bundledSourceDir)
+      : undefined;
+
+    try {
+      const canRunInstallPs1 = Boolean(opts.targetVersion || (opts.installScriptPath && localServer));
+      if (canRunInstallPs1) {
+        // 1) Zero-parameter upgrade (v0.93.1 -> 1.1.x compile) without $levainHome / $levainRepo / $levainBundle
+        await runUpgradeInstallPs1(deps, {
+          repository: opts.repository,
+          targetVersion: opts.targetVersion,
+          installScriptPath: opts.installScriptPath,
+          localUrlBase: localServer?.urlBase,
+        });
+        const zeroRegAfter = deps.readTextFile(
+          path.join(zeroParamHome, ".levain", "registry", "levain.levain.yaml"),
+        );
+        assertOk(
+          extractRecipeVersion(zeroRegAfter) === expectedTargetVer,
+          `zero-param upgrade updated registry levain version to '${expectedTargetVer}' inside custom levainHome`,
+          logger,
+        );
+        assertOk(
+          deps.pathExists(path.join(zeroParamDir, "build", "levain.exe"), "file") &&
+            !deps.pathExists(path.join(zeroParamDir, "build", "levain.bundle.js"), "file"),
+          "zero-param upgrade from v0.93.1 kept compiled build/levain.exe",
+          logger,
+        );
+        assertZeroParamConfigPreserved("zero-param v0.93.1 -> compile");
+
+        // 2) Switch to bundle passing ONLY $levainBundle='true' (still no $levainHome / $levainRepo)
+        await runUpgradeInstallPs1(deps, {
+          repository: opts.repository,
+          targetVersion: opts.targetVersion,
+          installScriptPath: opts.installScriptPath,
+          localUrlBase: localServer?.urlBase,
+          bundle: true,
+        });
+        assertOk(
+          !deps.pathExists(path.join(zeroParamDir, "build", "levain.exe"), "file") &&
+            deps.pathExists(path.join(zeroParamDir, "build", "levain.bundle.js"), "file"),
+          "bundle-only install.ps1 switched custom levainHome to bundle cleanly",
+          logger,
+        );
+        assertZeroParamConfigPreserved("bundle-only switch");
+
+        // 3) Re-run install.ps1 with ZERO parameters (no $levainBundle either) -> must preserve bundle mode!
+        await runUpgradeInstallPs1(deps, {
+          repository: opts.repository,
+          targetVersion: opts.targetVersion,
+          installScriptPath: opts.installScriptPath,
+          localUrlBase: localServer?.urlBase,
+        });
+        assertOk(
+          !deps.pathExists(path.join(zeroParamDir, "build", "levain.exe"), "file") &&
+            deps.pathExists(path.join(zeroParamDir, "build", "levain.bundle.js"), "file"),
+          "zero-param re-run preserved existing bundle mode automatically",
+          logger,
+        );
+        assertZeroParamConfigPreserved("zero-param bundle preservation");
+
+        // 4) Explicit $levainBundle='false' (still no $levainHome / $levainRepo) -> switches back to compile
+        await runUpgradeInstallPs1(deps, {
+          repository: opts.repository,
+          targetVersion: opts.targetVersion,
+          installScriptPath: opts.installScriptPath,
+          localUrlBase: localServer?.urlBase,
+          bundle: false,
+        });
+        assertOk(
+          deps.pathExists(path.join(zeroParamDir, "build", "levain.exe"), "file") &&
+            !deps.pathExists(path.join(zeroParamDir, "build", "levain.bundle.js"), "file"),
+          "explicit $levainBundle='false' switched custom levainHome back to compiled levain.exe",
+          logger,
+        );
+        assertZeroParamConfigPreserved("explicit bundle=false switch-back");
+      } else {
+        // Direct source fallback when --install-script is omitted: verify levain.cmd without --levainHome / --addRepo
+        const directRes = await deps.runProcess("cmd.exe", [
+          "/d",
+          "/c",
+          path.join(opts.compiledSourceDir!, "levain.cmd"),
+          "--skip-levain-updates",
+          "--skip-auto-clean",
+          "install",
+          "--force",
+          "levain",
+        ]);
+        assertOk(
+          directRes.code === 0,
+          `zero-flag levain.cmd upgrade succeeded without --levainHome or --addRepo (exit=${directRes.code})`,
+          logger,
+        );
+        assertZeroParamConfigPreserved("zero-flag source upgrade");
+      }
+    } finally {
+      if (localServer) {
+        await localServer.close();
+      }
+    }
+
     // =========================================================================
     // SCENARIO 3: Self-upgrade handoff (0.93.1 legacy :fnUpgrade & 1.1.x bundle marker)
     // =========================================================================
@@ -1214,7 +1472,94 @@ export function buildSanitizedChildEnv(
   return { clearEnv: isWindowsPs, env: merged };
 }
 
+export async function createLocalReleaseServer(
+  workDir: string,
+  compiledSourceDir: string,
+  bundledSourceDir: string,
+  runProcess: MigrationVerifyDeps["runProcess"],
+): Promise<LocalReleaseServer> {
+  const pkgDir = path.join(workDir, "local-release-zips");
+  Deno.mkdirSync(pkgDir, { recursive: true });
+
+  const buildZip = async (srcDir: string, zipName: string): Promise<{ bytes: Uint8Array; sha256: string }> => {
+    const zipPath = path.join(pkgDir, zipName);
+    const res = await runProcess(
+      "powershell.exe",
+      [
+        "-NoProfile",
+        "-NonInteractive",
+        "-InputFormat",
+        "None",
+        "-ExecutionPolicy",
+        "Bypass",
+        "-Command",
+        "$ErrorActionPreference = 'Stop'; Compress-Archive -Path (Join-Path $env:MIG_ZIP_SRC '*') -DestinationPath $env:MIG_ZIP_DST -CompressionLevel NoCompression -Force",
+      ],
+      { MIG_ZIP_SRC: srcDir, MIG_ZIP_DST: zipPath },
+    );
+    if (res.code !== 0) {
+      throw new Error(`Failed to package local release zip ${zipName}: ${res.stderr || res.stdout}`);
+    }
+    const bytes = Deno.readFileSync(zipPath);
+    const digest = await crypto.subtle.digest("SHA-256", bytes.slice().buffer);
+    const sha256 = Array.from(new Uint8Array(digest))
+      .map((b) => b.toString(16).padStart(2, "0"))
+      .join("");
+    return { bytes, sha256 };
+  };
+
+  const compilePkg = await buildZip(compiledSourceDir, "levain-windows-x86_64.zip");
+  const bundlePkg = await buildZip(bundledSourceDir, "levain-bundle-windows-x86_64.zip");
+
+  const server = Deno.serve({ hostname: "127.0.0.1", port: 0, onListen: () => {} }, (req) => {
+    const reqPath = new URL(req.url).pathname;
+    const headers = { connection: "close" };
+    if (reqPath.endsWith("/levain-windows-x86_64.zip")) {
+      return new Response(compilePkg.bytes.slice(), { status: 200, headers });
+    }
+    if (reqPath.endsWith("/levain-windows-x86_64.zip.sha256")) {
+      return new Response(`${compilePkg.sha256}  levain-windows-x86_64.zip\n`, { status: 200, headers });
+    }
+    if (reqPath.endsWith("/levain-bundle-windows-x86_64.zip")) {
+      return new Response(bundlePkg.bytes.slice(), { status: 200, headers });
+    }
+    if (reqPath.endsWith("/levain-bundle-windows-x86_64.zip.sha256")) {
+      return new Response(`${bundlePkg.sha256}  levain-bundle-windows-x86_64.zip\n`, { status: 200, headers });
+    }
+    return new Response("Not Found", { status: 404, headers });
+  });
+
+  return {
+    urlBase: `http://127.0.0.1:${server.addr.port}`,
+    close: async () => {
+      await server.shutdown();
+    },
+  };
+}
+
 export function createDefaultMigrationDeps(): MigrationVerifyDeps {
+  const runProcess: MigrationVerifyDeps["runProcess"] = async (
+    cmd: string,
+    args: string[],
+    env?: Record<string, string>,
+  ): Promise<ProcessResult> => {
+    const envOpts = buildSanitizedChildEnv(cmd, env);
+    const out = await new Deno.Command(cmd, {
+      args,
+      clearEnv: envOpts.clearEnv,
+      env: envOpts.env,
+      stdin: "null",
+      stdout: "piped",
+      stderr: "piped",
+    }).output();
+    const decoder = new TextDecoder();
+    return {
+      code: out.code,
+      stdout: decoder.decode(out.stdout),
+      stderr: decoder.decode(out.stderr),
+    };
+  };
+
   return {
     pathExists: (targetPath: string, kind: "file" | "dir"): boolean => {
       try {
@@ -1241,29 +1586,11 @@ export function createDefaultMigrationDeps(): MigrationVerifyDeps {
         // Best-effort cleanup
       }
     },
-    runProcess: async (
-      cmd: string,
-      args: string[],
-      env?: Record<string, string>,
-    ): Promise<ProcessResult> => {
-      const envOpts = buildSanitizedChildEnv(cmd, env);
-      const out = await new Deno.Command(cmd, {
-        args,
-        clearEnv: envOpts.clearEnv,
-        env: envOpts.env,
-        stdin: "null",
-        stdout: "piped",
-        stderr: "piped",
-      }).output();
-      const decoder = new TextDecoder();
-      return {
-        code: out.code,
-        stdout: decoder.decode(out.stdout),
-        stderr: decoder.decode(out.stderr),
-      };
-    },
-    homedir: () => os.homedir(),
+    runProcess,
+    homedir: () => Deno.env.get("HOME")?.trim() || os.homedir(),
     tempdir: () => os.tmpdir(),
+    startLocalReleaseServer: (workDir, compiledSourceDir, bundledSourceDir) =>
+      createLocalReleaseServer(workDir, compiledSourceDir, bundledSourceDir, runProcess),
     logger: console,
   };
 }

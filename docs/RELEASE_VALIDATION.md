@@ -105,10 +105,10 @@ Verify across **fresh terminals** (to confirm `activateInit` hooks loaded automa
 ### 3.3 `levain update`, Migration (`v0.93.1` → `v1.1.x`) & Self-Upgrade Readiness
 
 - [ ] Run `levain update` (no arguments) — completes cleanly with `✓` for already up-to-date packages and noticeable fast-path behavior.
-- [ ] **Over-the-top upgrade from `v0.93.1` (`compile` and `bundle`):** on a `v0.93.1` installation with installed packages and custom entries in `levain.config.json`, run `install.ps1` for `vX.Y.Z` (if the existing machine uses a custom `$levainHome` or `$levainRepo`, pass those variables again before running `install.ps1`):
-  - Previous `%levainHome%\levain` is backed up under `.levain\backup\bkp-*\levain`;
-  - `~/levain.config.json` repositories and `.levain\registry\*.levain.yaml` entries are preserved;
-  - When migrating to `$levainBundle = "true"`, confirm no stale `build\levain.exe` remains in `%levainHome%\levain\build\`;
+- [ ] **Over-the-top upgrade from `v0.93.1` (`compile` and `bundle`):** on a `v0.93.1` installation with a custom `levainHome`, custom repository, and installed packages in `levain.config.json`, open a **fresh PowerShell window** (or run `Remove-Variable levainHome, levainRepo, levainBundle -ErrorAction SilentlyContinue`) and run `install.ps1` for `vX.Y.Z` **without** re-passing `$levainHome` or `$levainRepo`:
+  - Output prints `Preserving existing levainHome` and `Preserving existing repositories`, the existing custom `levainHome` is upgraded in place (not reset to `$HOME\levain`), and previous `%levainHome%\levain` is backed up under `.levain\backup\bkp-*\levain`;
+  - `~/levain.config.json` repositories (without injecting `jmoalves/levain-pkgs.git` when custom repos already exist) and `.levain\registry\*.levain.yaml` entries are preserved;
+  - When migrating to `$levainBundle = "true"`, confirm no stale `build\levain.exe` remains in `%levainHome%\levain\build\`; then clear `$levainBundle` (`Remove-Variable levainBundle`), re-run `install.ps1`, and confirm `Preserving existing bundle installation` keeps `bundle` mode (while `$levainBundle = "false"` switches back to `levain.exe`);
   - Re-running `install.ps1` a second time does not duplicate `$PROFILE`, `.bashrc`/`.bash_profile`, `HKCU\Software\Microsoft\Command Processor\AutoRun`, or `HKCU\Environment\Path` entries.
 - [ ] **In-tool self-upgrade (`v0.93.1` → `vX.Y.Z` and `bundle` → `bundle`):**
   - Before promoting `Latest`, run `deno task test:migration:windows` (exercises `v0.93.1` `:fnUpgrade` `%*` argument forwarding and `1.1.x` `upgrade-target.txt` bundle handoff).

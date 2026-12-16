@@ -240,3 +240,81 @@ Deno.test("Config validates shellPath, persists optional fields, resolves levain
     homeStub.restore();
   }
 });
+
+Deno.test("Config preserves existing custom levainHome, repos, cacheDir, and defaultPackage when CLI flags are omitted", () => {
+  const tempDir = TestHelper.getNewTempDir();
+  const customHome = path.join(tempDir, "corp-levain-home");
+  const customCache = path.join(tempDir, "shared-cache");
+  const customRepo = "https://git.example.org/team/levain-pkgs.git";
+  const homeStub = stub(HomePaths, "homedir", () => tempDir);
+  try {
+    Deno.writeTextFileSync(
+      HomePaths.levainConfigFile,
+      JSON.stringify(
+        {
+          repos: [customRepo],
+          defaultPackage: "my-corp-pkg",
+          cacheDir: customCache,
+          autoUpdate: false,
+          shellCheckForUpdate: false,
+          levainHome: customHome,
+        },
+        null,
+        3,
+      ),
+    );
+
+    // Simulates upgrade invocation with no --levainHome and no --addRepo
+    const cfg = new Config({ "skip-levain-updates": true });
+    assertEquals(cfg.configPaths.levainHome, customHome);
+    assertEquals(cfg.configPaths.levainCacheDir, customCache);
+    assertEquals(cfg.defaultPackage, "my-corp-pkg");
+    assertEquals(cfg.autoUpdate, false);
+    assertEquals(cfg.shellCheckForUpdate, false);
+    assertEquals(cfg.repositoryManager.saveState, [customRepo]);
+
+    // Saving if changed should be a no-op and preserve every persisted field verbatim
+    cfg.saveIfChanged();
+    const persisted = JSON.parse(Deno.readTextFileSync(HomePaths.levainConfigFile));
+    assertEquals(persisted.levainHome, customHome);
+    assertEquals(persisted.cacheDir, customCache);
+    assertEquals(persisted.defaultPackage, "my-corp-pkg");
+    assertEquals(persisted.repos, [customRepo]);
+  } finally {
+    homeStub.restore();
+  }
+});
+
+Deno.test("Config migrates legacy .levain/config.json to ~/levain.config.json on saveIfChanged even when CLI flags are omitted", () => {
+  const tempDir = TestHelper.getNewTempDir();
+  const defaultHome = path.join(tempDir, "levain");
+  const legacyDir = path.join(defaultHome, ".levain");
+  const legacyFile = path.join(legacyDir, "config.json");
+  const legacyRepo = "https://legacy.example.org/team/levain-pkgs.git";
+  const homeStub = stub(HomePaths, "homedir", () => tempDir);
+  const envStub = stub(Deno.env, "get", () => undefined);
+  try {
+    Deno.mkdirSync(legacyDir, { recursive: true });
+    Deno.writeTextFileSync(
+      legacyFile,
+      JSON.stringify({ levainHome: defaultHome, repos: [legacyRepo], defaultPackage: "legacy-pkg" }),
+    );
+
+    // Simulates headless zero-parameter upgrade (no --levainHome, no --addRepo, no lastAutoClean change)
+    const cfg = new Config({ "skip-levain-updates": true, "skip-auto-clean": true });
+    assertEquals(cfg.configPaths.levainHome, defaultHome);
+    assertEquals(cfg.repositoryManager.saveState, [legacyRepo]);
+    assertEquals(cfg.defaultPackage, "legacy-pkg");
+
+    cfg.saveIfChanged();
+
+    const migrated = JSON.parse(Deno.readTextFileSync(HomePaths.levainConfigFile));
+    assertEquals(migrated.levainHome, defaultHome);
+    assertEquals(migrated.repos, [legacyRepo]);
+    assertEquals(migrated.defaultPackage, "legacy-pkg");
+    assertThrows(() => Deno.statSync(legacyFile), Deno.errors.NotFound);
+  } finally {
+    envStub.restore();
+    homeStub.restore();
+  }
+});

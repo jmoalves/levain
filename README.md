@@ -23,19 +23,28 @@ You can combine optional PowerShell variables before piping to `iex`:
 
 | Variable | Purpose | Example |
 | :--- | :--- | :--- |
-| `$levainHome` | Custom installation directory | `$levainHome="C:\dev-env"` |
-| `$levainRepo` | Custom recipes repository (default: [`jmoalves/levain-pkgs`](https://github.com/jmoalves/levain-pkgs)) | `$levainRepo="https://git.example.org/team/levain-pkgs.git"` |
-| `$levainUrlBase` | Mirror / proxy base URL for Levain releases | `$levainUrlBase="https://mirror.example.org/github-proxy/jmoalves/levain"` |
-| `$levainVersion` | Pin a specific Levain release | `$levainVersion="1.1.5"` |
-| `$levainBundle` | Install official signed `deno.exe` + `levain.bundle.js` instead of `levain.exe` (useful if endpoint security blocks compiled binaries) | `$levainBundle="true"` |
-| `$levainProxy` | HTTP proxy for downloading Levain archives (uses default Windows credentials unless `$levainProxyUseDefaultCredentials="false"`) | `$levainProxy="http://proxy.example.org:8080"` |
+| `$levainHome` | Custom installation directory (preserved automatically on upgrade if unset) | `$levainHome="C:\dev-env"` |
+| `$levainRepo` | Custom recipes repository to add (defaults to [`jmoalves/levain-pkgs`](https://github.com/jmoalves/levain-pkgs) on fresh installs; existing repos are preserved on upgrade if unset) | `$levainRepo="https://git.example.org/team/levain-pkgs.git"` |
+| `$levainUrlBase` | Mirror / proxy base URL for Levain releases (also point the outer `iwr` URL to `$levainUrlBase`) | `$levainUrlBase="https://mirror.example.org/github-proxy/jmoalves/levain"` |
+| `$levainVersion` | Pin a specific Levain release (use `/releases/download/v$levainVersion/install.ps1` for pre-releases or specific tags) | `$levainVersion="1.1.6"` |
+| `$levainBundle` | `"true"` installs official signed `deno.exe` + `levain.bundle.js` instead of `levain.exe` (useful if endpoint security blocks compiled binaries); preserved automatically on upgrade unless set to `"false"` | `$levainBundle="true"` |
+| `$levainProxy` | HTTP proxy for downloading Levain archives (also pass `-Proxy $levainProxy -ProxyUseDefaultCredentials` to the outer `iwr`; uses default Windows credentials unless `$levainProxyUseDefaultCredentials="false"`) | `$levainProxy="http://proxy.example.org:8080"` |
 | `$levainHeadless` | Non-interactive install (for CI or automation) | `$levainHeadless="true"` |
 
-Example combining a custom home directory and recipe catalog (if upgrading over an existing custom installation via `install.ps1`, pass the same `$levainHome` / `$levainRepo` values again):
+Example combining a custom home directory and recipe catalog for a fresh install:
 
 ```powershell
 $levainHome="C:\dev-env"; $levainRepo="https://git.example.org/team/levain-pkgs.git"; iwr https://github.com/jmoalves/levain/releases/latest/download/install.ps1 -UseBasicParsing | iex
 ```
+
+Example pinning a specific release (including pre-releases) or downloading through a corporate proxy:
+
+```powershell
+$levainVersion="1.1.6"; iwr "https://github.com/jmoalves/levain/releases/download/v$levainVersion/install.ps1" -UseBasicParsing | iex
+$levainProxy="http://proxy.example.org:8080"; iwr https://github.com/jmoalves/levain/releases/latest/download/install.ps1 -UseBasicParsing -Proxy $levainProxy -ProxyUseDefaultCredentials | iex
+```
+
+To **upgrade an existing Levain installation** (including `v0.93.1` → `v1.1.x`) without reinstalling packages or re-specifying `$levainHome` / `$levainRepo`, run `install.ps1` directly (for pre-releases, use the `/releases/download/v$levainVersion/install.ps1` URL above) — it backs up the previous engine and preserves your existing `levain.config.json`, repositories, installed packages, and `bundle` mode (add `$levainBundle="true"` if migrating from `levain.exe` to `bundle`).
 
 > **Windows PowerShell `ExecutionPolicy` note:** Installing Levain places `levain.ps1` alongside `levain.cmd` and registers a hook in your PowerShell `$PROFILE` so `levain activate` can update the current PowerShell session. On fresh Windows 10/11 client installations where the default execution policy is `Restricted` (which blocks `.ps1` scripts, including bare `levain` in PowerShell), enable local user scripts once with:
 > ```powershell

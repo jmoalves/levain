@@ -5,6 +5,7 @@ import {
   captureUserState,
   countOccurrences,
   createDefaultMigrationDeps,
+  createLocalReleaseServer,
   extractRecipeVersion,
   type MigrationVerifyDeps,
   parseMigrationVerifyArgs,
@@ -152,9 +153,23 @@ Deno.test("verify-migration - argument parsing and text helpers", () => {
     "--work-dir=/tmp/mig",
     "--compiled-dir=/tmp/c",
     "--bundled-dir=/tmp/b",
+    "--install-script=/tmp/install.ps1",
   ]);
   assertEquals(eqSrcOpts.compiledSourceDir, path.resolve("/tmp/c"));
   assertEquals(eqSrcOpts.bundledSourceDir, path.resolve("/tmp/b"));
+  assertEquals(eqSrcOpts.installScriptPath, path.resolve("/tmp/install.ps1"));
+
+  const spaceInstallOpts = parseMigrationVerifyArgs([
+    "--work-dir",
+    "/tmp/mig",
+    "--compiled-dir",
+    "/tmp/c",
+    "--bundled-dir",
+    "/tmp/b",
+    "--install-script",
+    "/tmp/install.ps1",
+  ]);
+  assertEquals(spaceInstallOpts.installScriptPath, path.resolve("/tmp/install.ps1"));
 
   assertThrows(() => parseMigrationVerifyArgs([]), Error, "Missing required --work-dir");
   assertThrows(() => parseMigrationVerifyArgs(["--work-dir"]), Error, "Missing value");
@@ -162,6 +177,12 @@ Deno.test("verify-migration - argument parsing and text helpers", () => {
   assertThrows(() => parseMigrationVerifyArgs(["--work-dir=/tmp/w"]), Error, "Provide either --target-version");
   assertThrows(
     () => parseMigrationVerifyArgs(["--work-dir=/tmp/w", "--target-version=1.1.4", "--compiled-dir=/tmp/c"]),
+    Error,
+    "Cannot combine",
+  );
+  assertThrows(
+    () =>
+      parseMigrationVerifyArgs(["--work-dir=/tmp/w", "--target-version=1.1.4", "--install-script=/tmp/install.ps1"]),
     Error,
     "Cannot combine",
   );
@@ -285,6 +306,9 @@ Deno.test("verify-migration - captureUserState, restoreUserState, and full migra
   };
 
   const logs: string[] = [];
+  const zeroParamInstallCalls: Array<
+    { command: string; bundle: string | undefined; hasHome: boolean; hasRepo: boolean }
+  > = [];
   const deps: MigrationVerifyDeps = {
     pathExists: (p, k) => fs.pathExists(p, k),
     readDirEntries: (p) => fs.readDirEntries(p),
@@ -333,11 +357,35 @@ Deno.test("verify-migration - captureUserState, restoreUserState, and full migra
         if (joined.includes("Get-ExecutionPolicy -Scope CurrentUser")) {
           return Promise.resolve({ code: 0, stdout: "Undefined\r\n", stderr: "" });
         }
-        if (joined.includes("MIG_URL") && env) {
+        if (joined.includes("MIG_INSTALL_SCRIPT") && env) {
+          zeroParamInstallCalls.push({
+            command: joined,
+            bundle: env.MIG_BUNDLE,
+            hasHome: joined.includes("$levainHome") || env.MIG_HOME !== undefined,
+            hasRepo: joined.includes("$levainRepo") || env.MIG_REPO !== undefined,
+          });
+          const targetHome =
+            (JSON.parse(fs.readTextFile(path.join(home, "levain.config.json"))) as { levainHome: string }).levainHome;
+          const existingBundle = fs.pathExists(path.join(targetHome, "levain", "build", "levain.bundle.js"), "file") &&
+            !fs.pathExists(path.join(targetHome, "levain", "build", "levain.exe"), "file");
+          const resolvedMode: "compile" | "bundle" = env.MIG_BUNDLE !== undefined
+            ? (env.MIG_BUNDLE === "true" ? "bundle" : "compile")
+            : (existingBundle ? "bundle" : "compile");
+          simulateInstallIntoHome(targetHome, "1.1.5-SNAPSHOT", resolvedMode, false);
+          return Promise.resolve({ code: 0, stdout: "installed-local", stderr: "" });
+        }
+        if (env?.MIG_URL) {
+          const targetHome = env.MIG_HOME ??
+            (JSON.parse(fs.readTextFile(path.join(home, "levain.config.json"))) as { levainHome: string }).levainHome;
+          const existingBundle = fs.pathExists(path.join(targetHome, "levain", "build", "levain.bundle.js"), "file") &&
+            !fs.pathExists(path.join(targetHome, "levain", "build", "levain.exe"), "file");
+          const resolvedMode: "compile" | "bundle" = env.MIG_BUNDLE !== undefined
+            ? (env.MIG_BUNDLE === "true" ? "bundle" : "compile")
+            : (existingBundle ? "bundle" : "compile");
           simulateInstallIntoHome(
-            env.MIG_HOME,
+            targetHome,
             env.MIG_VERSION,
-            env.MIG_BUNDLE === "true" ? "bundle" : "compile",
+            resolvedMode,
             env.MIG_VERSION.startsWith("0."),
           );
           return Promise.resolve({ code: 0, stdout: "installed", stderr: "" });
@@ -369,17 +417,21 @@ Deno.test("verify-migration - captureUserState, restoreUserState, and full migra
         return Promise.resolve({ code: 0, stdout: "", stderr: "" });
       }
       if (cmd === "cmd.exe") {
-        if (joined.includes("install") && joined.includes("levain") && joined.includes("--force")) {
+        if (args.includes("install") && args.includes("levain") && args.includes("--force")) {
           const homeIdx = args.indexOf("--levainHome");
-          const targetHome = args[homeIdx + 1];
+          const targetHome = homeIdx >= 0
+            ? args[homeIdx + 1]
+            : (JSON.parse(fs.readTextFile(path.join(home, "levain.config.json"))) as { levainHome: string })
+              .levainHome;
           const isBundle = args[2].includes("bundle");
           simulateInstallIntoHome(targetHome, "1.1.5-SNAPSHOT", isBundle ? "bundle" : "compile", false);
           return Promise.resolve({ code: 0, stdout: "", stderr: "" });
         }
-        if (joined.includes("install") && joined.includes("jq")) {
+        if (args.includes("install") && (args.includes("jq") || args.includes("mig-marker"))) {
           const homeIdx = args.indexOf("--levainHome");
           const targetHome = args[homeIdx + 1];
-          fs.writeTextFile(path.join(targetHome, ".levain", "registry", "jq.levain.yaml"), "version: 1.7.1\n");
+          const pkgName = args.includes("mig-marker") ? "mig-marker" : "jq";
+          fs.writeTextFile(path.join(targetHome, ".levain", "registry", `${pkgName}.levain.yaml`), "version: 1.7.1\n");
           return Promise.resolve({ code: 0, stdout: "", stderr: "" });
         }
         if (joined.includes("--version")) {
@@ -418,10 +470,39 @@ Deno.test("verify-migration - captureUserState, restoreUserState, and full migra
     },
   };
 
-  // Run full source-build migration verification
+  // Run full source-build migration verification (with local install.ps1 + release server)
+  let localServerClosed = false;
   await verifyWindowsMigration(
     {
       workDir,
+      baseVersion: "0.93.1",
+      compiledSourceDir: compileSrc,
+      bundledSourceDir: bundleSrc,
+      installScriptPath: path.resolve("/mock-repo/install/install.ps1"),
+      repository: "jmoalves/levain",
+      repo: "https://example.org/levain-pkgs.git",
+      testPackage: "jq",
+    },
+    {
+      ...deps,
+      startLocalReleaseServer: () =>
+        Promise.resolve({
+          urlBase: "http://127.0.0.1:45678",
+          close: () => {
+            localServerClosed = true;
+            return Promise.resolve();
+          },
+        }),
+    },
+  );
+  assertEquals(localServerClosed, true);
+  assertEquals(zeroParamInstallCalls.map((c) => c.bundle), [undefined, "true", undefined, "false"]);
+  assertEquals(zeroParamInstallCalls.every((c) => !c.hasHome && !c.hasRepo), true);
+
+  // Also verify --from-source direct fallback when --install-script is omitted
+  await verifyWindowsMigration(
+    {
+      workDir: path.join(workDir, "no-install-script"),
       baseVersion: "0.93.1",
       compiledSourceDir: compileSrc,
       bundledSourceDir: bundleSrc,
@@ -585,6 +666,38 @@ Deno.test("verify-migration - captureUserState, restoreUserState, and full migra
     () =>
       verifyWindowsMigration(
         {
+          workDir: path.join(workDir, "err-zero-param"),
+          baseVersion: "0.93.1",
+          compiledSourceDir: compileSrc,
+          bundledSourceDir: bundleSrc,
+          installScriptPath: path.resolve("/mock-repo/install/install.ps1"),
+          repository: "jmoalves/levain",
+          repo: "https://example.org/levain-pkgs.git",
+          testPackage: "jq",
+        },
+        {
+          ...deps,
+          startLocalReleaseServer: () =>
+            Promise.resolve({
+              urlBase: "http://127.0.0.1:45679",
+              close: () => Promise.resolve(),
+            }),
+          runProcess: (cmd, args, env) => {
+            if (cmd === "powershell.exe" && args.join(" ").includes("MIG_INSTALL_SCRIPT")) {
+              return Promise.resolve({ code: 1, stdout: "", stderr: "zero-param upgrade failed" });
+            }
+            return deps.runProcess(cmd, args, env);
+          },
+        },
+      ),
+    Error,
+    "Zero-parameter install.ps1 upgrade failed",
+  );
+
+  await assertRejects(
+    () =>
+      verifyWindowsMigration(
+        {
           workDir: path.join(workDir, "err-bash"),
           baseVersion: "0.93.1",
           compiledSourceDir: compileSrc,
@@ -655,6 +768,63 @@ Deno.test("verify-migration - createDefaultMigrationDeps exercises real filesyst
     deps.removePath(dst);
     assertEquals(deps.pathExists(dst, "dir"), false);
     deps.removePath(path.join(tmp, "already-gone"));
+  } finally {
+    Deno.removeSync(tmp, { recursive: true });
+  }
+});
+
+Deno.test("verify-migration - createLocalReleaseServer serves compile/bundle zips, checksums, 404, and handles zip errors", async () => {
+  const tmp = Deno.makeTempDirSync({ prefix: "levain-mig-server-" });
+  try {
+    const server = await createLocalReleaseServer(
+      tmp,
+      path.join(tmp, "compile"),
+      path.join(tmp, "bundle"),
+      (_cmd, _args, env) => {
+        if (env?.MIG_ZIP_DST) {
+          Deno.writeTextFileSync(
+            env.MIG_ZIP_DST,
+            env.MIG_ZIP_DST.includes("bundle") ? "fake-bundle-zip" : "fake-compile-zip",
+          );
+        }
+        return Promise.resolve({ code: 0, stdout: "", stderr: "" });
+      },
+    );
+    try {
+      const cZip = await fetch(`${server.urlBase}/releases/latest/download/levain-windows-x86_64.zip`);
+      assertEquals(cZip.status, 200);
+      assertEquals(await cZip.text(), "fake-compile-zip");
+
+      const cSha = await fetch(`${server.urlBase}/releases/latest/download/levain-windows-x86_64.zip.sha256`);
+      assertEquals(cSha.status, 200);
+      assertEquals((await cSha.text()).trim().endsWith("levain-windows-x86_64.zip"), true);
+
+      const bZip = await fetch(`${server.urlBase}/releases/latest/download/levain-bundle-windows-x86_64.zip`);
+      assertEquals(bZip.status, 200);
+      assertEquals(await bZip.text(), "fake-bundle-zip");
+
+      const bSha = await fetch(`${server.urlBase}/releases/latest/download/levain-bundle-windows-x86_64.zip.sha256`);
+      assertEquals(bSha.status, 200);
+      assertEquals((await bSha.text()).trim().endsWith("levain-bundle-windows-x86_64.zip"), true);
+
+      const notFound = await fetch(`${server.urlBase}/releases/latest/download/other.txt`);
+      assertEquals(notFound.status, 404);
+      await notFound.body?.cancel();
+    } finally {
+      await server.close();
+    }
+
+    await assertRejects(
+      () =>
+        createLocalReleaseServer(
+          path.join(tmp, "err"),
+          path.join(tmp, "compile"),
+          path.join(tmp, "bundle"),
+          () => Promise.resolve({ code: 1, stdout: "", stderr: "compress failed" }),
+        ),
+      Error,
+      "Failed to package local release zip",
+    );
   } finally {
     Deno.removeSync(tmp, { recursive: true });
   }

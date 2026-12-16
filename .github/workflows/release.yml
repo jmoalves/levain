@@ -309,8 +309,9 @@ jobs:
 
           # Headless
           $levainHeadless = "true"
+          $levainBundle = "false"
 
-          # Install (exercises in-place switch from bundle -> compiled on the same version)
+          # Install (exercises explicit in-place switch from bundle -> compiled on the same version)
           iwr $scriptUrl -UseBasicParsing | iex
 
           $levainDir = "$HOME\levain\levain"
