@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "updatedAt": "2026-12-08T09:09:02.024Z",
+  "updatedAt": "2026-12-16T12:28:44.221Z",
   "entries": [
     {
       "schemaVersion": 1,
@@ -796,6 +796,237 @@
             138.1,
             143.9,
             141.4
+          ]
+        }
+      ]
+    },
+    {
+      "schemaVersion": 1,
+      "suite": "levain-bench-1.0",
+      "version": "1.1.6",
+      "buildMode": "compile",
+      "runner": "windows-latest",
+      "recordedAt": "2026-12-16T12:28:23.266Z",
+      "iterations": 5,
+      "warmup": 1,
+      "catalogPackages": 300,
+      "artifacts": {
+        "runtimeMode": "compile",
+        "runtimeBytes": 92490071,
+        "levainExeBytes": 92490071,
+        "releaseZipBytes": 92253105
+      },
+      "metrics": [
+        {
+          "id": "startup",
+          "label": "Startup (`levain`)",
+          "supported": true,
+          "medianMs": 139.2,
+          "minMs": 134.2,
+          "maxMs": 152.2,
+          "meanMs": 140.7,
+          "samplesMs": [
+            152.2,
+            142.4,
+            135.6,
+            134.2,
+            139.2
+          ]
+        },
+        {
+          "id": "catalog_list",
+          "label": "Catalog scan (`list`)",
+          "supported": true,
+          "medianMs": 181.5,
+          "minMs": 180.4,
+          "maxMs": 187.4,
+          "meanMs": 182.8,
+          "samplesMs": [
+            181.4,
+            180.4,
+            187.4,
+            183.5,
+            181.5
+          ]
+        },
+        {
+          "id": "info_pkg",
+          "label": "Package info (`info bench-app-001`)",
+          "supported": true,
+          "medianMs": 184.8,
+          "minMs": 177.5,
+          "maxMs": 329.6,
+          "meanMs": 220.8,
+          "samplesMs": [
+            177.5,
+            184.8,
+            227.1,
+            184.8,
+            329.6
+          ]
+        },
+        {
+          "id": "explain_pkg",
+          "label": "Playbook (`explain bench-stack`)",
+          "supported": true,
+          "medianMs": 187.8,
+          "minMs": 184.7,
+          "maxMs": 190.8,
+          "meanMs": 187.6,
+          "samplesMs": [
+            187.8,
+            186.2,
+            184.7,
+            188.5,
+            190.8
+          ]
+        },
+        {
+          "id": "info_json",
+          "label": "JSON query (`info --json bench-app-001`)",
+          "supported": true,
+          "medianMs": 207.3,
+          "minMs": 202.9,
+          "maxMs": 311.2,
+          "meanMs": 227.3,
+          "samplesMs": [
+            311.2,
+            207.3,
+            208.2,
+            206.7,
+            202.9
+          ]
+        },
+        {
+          "id": "activate_cmd",
+          "label": "Shell activate (`_activate-machine cmd`)",
+          "supported": true,
+          "medianMs": 159.1,
+          "minMs": 156.1,
+          "maxMs": 167.2,
+          "meanMs": 160.8,
+          "samplesMs": [
+            159.1,
+            167.2,
+            156.1,
+            163.8,
+            157.8
+          ]
+        }
+      ]
+    },
+    {
+      "schemaVersion": 1,
+      "suite": "levain-bench-1.0",
+      "version": "1.1.6",
+      "buildMode": "bundle",
+      "runner": "windows-latest",
+      "recordedAt": "2026-12-16T12:27:48.215Z",
+      "iterations": 5,
+      "warmup": 1,
+      "catalogPackages": 300,
+      "artifacts": {
+        "runtimeMode": "bundle",
+        "runtimeBytes": 99533193,
+        "denoExeBytes": 98081568,
+        "bundleJsBytes": 1451625,
+        "releaseZipBytes": 99407498
+      },
+      "metrics": [
+        {
+          "id": "startup",
+          "label": "Startup (`levain`)",
+          "supported": true,
+          "medianMs": 173.8,
+          "minMs": 173.1,
+          "maxMs": 236.3,
+          "meanMs": 187.3,
+          "samplesMs": [
+            236.3,
+            173.3,
+            179.9,
+            173.1,
+            173.8
+          ]
+        },
+        {
+          "id": "catalog_list",
+          "label": "Catalog scan (`list`)",
+          "supported": true,
+          "medianMs": 239.6,
+          "minMs": 231.9,
+          "maxMs": 260,
+          "meanMs": 243.1,
+          "samplesMs": [
+            231.9,
+            260,
+            238.7,
+            239.6,
+            245.5
+          ]
+        },
+        {
+          "id": "info_pkg",
+          "label": "Package info (`info bench-app-001`)",
+          "supported": true,
+          "medianMs": 229.3,
+          "minMs": 227.8,
+          "maxMs": 233,
+          "meanMs": 229.7,
+          "samplesMs": [
+            230.3,
+            233,
+            229.3,
+            227.8,
+            228.1
+          ]
+        },
+        {
+          "id": "explain_pkg",
+          "label": "Playbook (`explain bench-stack`)",
+          "supported": true,
+          "medianMs": 241.4,
+          "minMs": 229.2,
+          "maxMs": 263.9,
+          "meanMs": 246.5,
+          "samplesMs": [
+            237.1,
+            241.4,
+            229.2,
+            263.9,
+            260.8
+          ]
+        },
+        {
+          "id": "info_json",
+          "label": "JSON query (`info --json bench-app-001`)",
+          "supported": true,
+          "medianMs": 252.4,
+          "minMs": 242.6,
+          "maxMs": 269.3,
+          "meanMs": 255.9,
+          "samplesMs": [
+            252.4,
+            251.8,
+            263.4,
+            242.6,
+            269.3
+          ]
+        },
+        {
+          "id": "activate_cmd",
+          "label": "Shell activate (`_activate-machine cmd`)",
+          "supported": true,
+          "medianMs": 200.1,
+          "minMs": 190.1,
+          "maxMs": 214.3,
+          "meanMs": 199.5,
+          "samplesMs": [
+            201.5,
+            190.1,
+            214.3,
+            200.1,
+            191.3
           ]
         }
       ]
